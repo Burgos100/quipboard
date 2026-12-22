@@ -29,7 +29,7 @@ Botonera de sonidos para Windows 11. Plan redactado el 21-12-2026.
 | Primer arranque guiado con VB-CABLE | x | | |
 | **Guardar lo último que sonó (10 s)** | x | | |
 | Recorte con forma de onda | | x | |
-| Rueda de sonidos (hecha; falta probarla en juegos) | | x | |
+| Rueda de sonidos (hecha y probada por el usuario) | | x | |
 | Instalador público firmado | | x | |
 | Pulsar por ti la tecla de "pulsar para hablar" | | | por decidir (sección 16) |
 | Audios Opus en contenedor OGG | x | | |
