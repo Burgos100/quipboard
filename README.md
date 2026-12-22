@@ -22,14 +22,16 @@ Botonera de sonidos para Windows 11. El nombre junta *quip* (ocurrencia) y *clip
 
 Hace falta [VB-CABLE](https://vb-audio.com/Cable/), una app gratuita (donationware) de VB-Audio; si te sirve, considera donarles. Al abrir Quipboard por primera vez, una guía te lleva a instalarlo y comprueba tu micrófono, tus audífonos y lo que oyen los demás.
 
-Para crear el instalador necesitas [Rust](https://rustup.rs), [Node.js](https://nodejs.org) y las [herramientas de C++ de Microsoft](https://v2.tauri.app/start/prerequisites/):
+**[Descarga el instalador](https://github.com/Burgos100/quipboard/releases)** (Windows 11 de 64 bits). No está firmado: si Windows muestra un aviso, elige «Más información» y «Ejecutar de todas formas».
+
+Para crearlo tú necesitas [Rust](https://rustup.rs), [Node.js](https://nodejs.org) y las [herramientas de C++ de Microsoft](https://v2.tauri.app/start/prerequisites/):
 
 ```powershell
 npm install
 npm run instalador
 ```
 
-Queda en `target\release\bundle\nsis`. Se instala solo para tu usuario y no pide administrador. No está firmado, así que Windows puede mostrar un aviso. Al desinstalar se conservan tus sonidos, salvo que marques borrarlos.
+Queda en `target\release\bundle\nsis`. Se instala solo para tu usuario y no pide administrador. Al desinstalar se conservan tus sonidos, salvo que marques borrarlos.
 
 Para probarla sin instalar: `npm run tauri dev`.
 
