@@ -13,6 +13,7 @@
   import Icono from "./Icono.svelte";
   import Medidor from "./Medidor.svelte";
   import Panel, { type Seccion } from "./Panel.svelte";
+  import Temas from "./Temas.svelte";
   import { ESTADOS, plano, type Categoria, type Estado, type Fallo, type Sonido, type Vista } from "./tipos";
 
   let vista: Vista | undefined = $state();
@@ -21,6 +22,7 @@
   let editando: Sonido | undefined = $state();
   let categoriaAbierta: { id: string | null; nombre: string } | undefined = $state();
   let verAjustes = $state(false);
+  let verTemas = $state(false);
   let verBandeja = $state(false);
   let verCaptura = $state(false);
   let verGuia = $state(false);
@@ -193,6 +195,7 @@
       <span class="piloto" aria-hidden="true"></span>{ESTADOS[estado].titulo}
     </button>
     <Medidor {nivel} />
+    <button class="plano" onclick={() => (verTemas = true)}>Tema</button>
     <button class="plano" onclick={() => (verAjustes = true)}>Ajustes</button>
   </header>
 
@@ -342,6 +345,8 @@
     alFallar={avisar} alCerrar={() => (verAjustes = false)} />
 {/if}
 
+{#if verTemas}<Temas alCerrar={() => (verTemas = false)} />{/if}
+
 {#if categoriaAbierta}
   {const c = $derived(categoriaAbierta)}
   <dialog {@attach modal} onclose={() => (categoriaAbierta = undefined)} aria-labelledby="titulo-categoria">
@@ -424,6 +429,12 @@
     padding: 12px 16px;
   }
 
+  header {
+    --texto: var(--sobre-cabecera);
+    color: var(--texto);
+    background: var(--cabecera);
+  }
+
   h1 {
     margin: 0 auto 0 0;
     font: 800 26px/1 var(--condensada);
@@ -437,10 +448,10 @@
     font-weight: 600;
     background: none;
     border: 0;
-    border-radius: 6px;
+    border-radius: var(--radio);
   }
 
-  .estado:hover { background: #ffffff12; }
+  .estado:hover { background: var(--velo); }
 
   .avisos {
     display: flex;
@@ -482,18 +493,19 @@
   .mensaje {
     padding: 10px 22px;
     font-weight: 600;
-    color: var(--tinta);
-    background: var(--texto);
+    color: var(--sobre-accion);
+    background: var(--accion);
   }
 
-  .cortar { padding: 12px 20px; font-weight: 600; color: var(--tinta); background: var(--texto); border: 0; border-radius: 6px; }
+  .cortar { padding: 12px 20px; font-weight: 600; color: var(--sobre-accion); background: var(--accion); border: 0; border-radius: var(--radio); }
 
-  .cortar:hover { background: #fff; }
+  .cortar:hover { background: var(--accion-viva); }
 
   .cortar:active { transform: translateY(1px); }
 
   @media (max-width: 620px) {
     header, footer { padding-inline: 14px; }
     header { flex-wrap: wrap; }
+    header > :global([role="meter"]) { flex: 1 1 30px; }
   }
 </style>

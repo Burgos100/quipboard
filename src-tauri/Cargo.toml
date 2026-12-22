@@ -1,6 +1,6 @@
 [package]
 name = "quipboard"
-version = "0.2.0"
+version = "0.3.0"
 description = "Botonera de sonidos para Windows"
 edition = "2024"
 license = "MIT"

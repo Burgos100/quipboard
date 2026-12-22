@@ -1,0 +1,244 @@
+/* Los temas cambian variables; las reglas sueltas son el rasgo propio de cada uno.
+   Nada se anima en reposo, para no gastar mientras juegas. */
+
+/* Negro puro, para pantallas OLED. */
+[data-tema="medianoche"] {
+  --carcasa: #000000;
+  --hueco: #0a0c11;
+  --ficha: #15181f;
+  --ficha-viva: #222732;
+  --borde: #262b36;
+  --contorno: #727988;
+  --apagado: #a4abba;
+  --luz: #5cc8ff;
+  --accion: #a9cbff;
+  --accion-viva: #c9deff;
+  --sobre-accion: #05080f;
+}
+
+[data-tema="cyberpunk"] {
+  --carcasa: #101018;
+  --hueco: #08080d;
+  --ficha: #1e1e2d;
+  --ficha-viva: #2d2d44;
+  --borde: #3a3a55;
+  --contorno: #7d7da3;
+  --texto: #e9fbff;
+  --apagado: #9fb3c8;
+  --fallo: #ff7a8a;
+  --luz: #00f0ff;
+  --accion: #fcee0a;
+  --accion-viva: #fff875;
+  --sobre-accion: #08080d;
+  --elegida: #c4124a;
+  --elegida-viva: #d81a56;
+  --cabecera: #fcee0a;
+  --sobre-cabecera: #08080d;
+  --sombra-ficha: inset 3px 0 #ff2a5c;
+  --radio: 0px;
+  --radio-ficha: 0px;
+  --radio-lugar: 0px;
+  --fuente: "Bahnschrift", "Barlow", sans-serif;
+}
+
+/* Esquinas cortadas; el foco va por dentro, porque el recorte se lo come. */
+:root[data-tema="cyberpunk"] :is(.ficha, .fuerte, .cortar, .lugar) {
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%);
+}
+:root[data-tema="cyberpunk"] :is(.fuerte, .cortar):focus-visible { outline-color: var(--sobre-accion); outline-offset: -5px; }
+:root[data-tema="cyberpunk"] .lugar:focus-visible { outline-offset: -3px; }
+:root[data-tema="cyberpunk"] .lugar[aria-current="true"] { color: var(--sobre-accion); background: var(--accion); }
+
+[data-tema="neon"] {
+  --carcasa: #0d0718;
+  --hueco: #070310;
+  --ficha: #170b2a;
+  --ficha-viva: #2a134b;
+  --borde: #4a1f7a;
+  --contorno: #a05cff;
+  --texto: #fdf0ff;
+  --apagado: #c9a6e8;
+  --luz: #39ffe0;
+  --halo: 0 0 18px #39ffe0a0;
+  --accion: #ff5cf2;
+  --accion-viva: #ff9af7;
+  --sobre-accion: #1a0320;
+  --elegida: #7a1fd1;
+  --elegida-viva: #8a2be2;
+  --sombra-ficha: inset 0 0 0 1px #ff3df0b0, 0 0 9px #ff3df045;
+  --radio: 10px;
+  --radio-ficha: 14px;
+  --radio-lugar: 50%;
+}
+
+:root[data-tema="neon"] h1 { color: #ffd9fc; text-shadow: 0 0 6px #ff3df0, 0 0 18px #ff3df0; }
+:root[data-tema="neon"] :is(.fuerte, .cortar) { box-shadow: 0 0 14px #ff3df080; }
+
+[data-tema="atardecer"] {
+  --carcasa: #241046;
+  --hueco: #180933;
+  --ficha: #3c1d68;
+  --ficha-viva: #52298a;
+  --borde: #5b2f8f;
+  --contorno: #a878dc;
+  --texto: #fff0f7;
+  --apagado: #d9b3e6;
+  --luz: #ffb13d;
+  --accion: #ff8a5c;
+  --accion-viva: #ffab87;
+  --sobre-accion: #26082f;
+  --elegida: #b32673;
+  --elegida-viva: #c42f80;
+  --cabecera: linear-gradient(90deg, #ffb13d, #ff7a7a 55%, #e070e0);
+  --sobre-cabecera: #26082f;
+}
+
+/* El suelo cuadriculado de los ochenta. */
+:root[data-tema="atardecer"] .lista {
+  background: linear-gradient(#ff7ac61c 1px, #0000 1px) 0 0 / 100% 26px, linear-gradient(90deg, #ff7ac61c 1px, #0000 1px) 0 0 / 26px 100%;
+}
+
+[data-tema="terminal"] {
+  --carcasa: #050a06;
+  --hueco: #020503;
+  --ficha: #0a160d;
+  --ficha-viva: #133019;
+  --borde: #1f4f2c;
+  --contorno: #3f9a58;
+  --texto: #7dff9b;
+  --apagado: #55c777;
+  --luz: #ffb000;
+  --accion: #7dff9b;
+  --accion-viva: #b5ffc6;
+  --sobre-accion: #03110a;
+  --elegida: #17663a;
+  --elegida-viva: #1a7341;
+  --sombra-ficha: inset 0 0 0 1px #1f4f2c;
+  --radio: 0px;
+  --radio-ficha: 0px;
+  --radio-lugar: 0px;
+  --fuente: "Cascadia Mono", Consolas, monospace;
+  --condensada: "Cascadia Mono", Consolas, monospace;
+}
+
+:root[data-tema="terminal"] { font-size: 14px; }
+:root[data-tema="terminal"] .tocar .nombre::before { content: "> " / ""; }
+:root[data-tema="terminal"] :is(.tocar, .imagen) :is(.emoji, img) { filter: grayscale(1) sepia(1) hue-rotate(75deg) saturate(3); }
+/* Las líneas del monitor. */
+:root[data-tema="terminal"] body::after {
+  position: fixed;
+  inset: 0;
+  content: "";
+  background: repeating-linear-gradient(#0000 0 2px, #00000038 2px 3px);
+  pointer-events: none;
+}
+
+/* Cuatro verdes, como las consolas de bolsillo de 1989. */
+[data-tema="portatil"] {
+  --carcasa: #a3c21c;
+  --hueco: #8fb012;
+  --ficha: #b5d233;
+  --ficha-viva: #c6e04b;
+  --borde: #306230;
+  --contorno: #0f380f;
+  --texto: #0f380f;
+  --apagado: #174217;
+  --fallo: #c6e04b;
+  --luz: #0f380f;
+  --pico: #0f380f;
+  --accion: #0f380f;
+  --accion-viva: #1d4d1d;
+  --sobre-accion: #c6e04b;
+  --elegida: #306230;
+  --elegida-viva: #2a572a;
+  --velo: #0f380f22;
+  --sombra-ficha: inset 0 0 0 2px #306230;
+  --halo: inset 0 0 0 4px #0f380f;
+  --radio: 0px;
+  --radio-ficha: 0px;
+  --radio-lugar: 0px;
+  --fuente: "Jersey 10", monospace;
+  --condensada: "Jersey 10", monospace;
+  color-scheme: light;
+}
+
+:root[data-tema="portatil"] { font-size: 20px; font-synthesis-weight: none; line-height: 1.1; }
+:root[data-tema="portatil"] :is(.tocar, .lugar, .imagen) :is(.emoji, img),
+:root[data-tema="portatil"] .lugar img { filter: grayscale(1) brightness(0.6) contrast(1.5) sepia(1) hue-rotate(40deg) saturate(2.5); }
+
+[data-tema="noventas"] {
+  --carcasa: #c0c0c0;
+  --hueco: #ffffff;
+  --ficha: #c0c0c0;
+  --ficha-viva: #d2d2d2;
+  --borde: #808080;
+  --contorno: #5a5a5a;
+  --texto: #000000;
+  --apagado: #3c3c3c;
+  --luz: #000080;
+  --pico: #c00000;
+  --accion: #000080;
+  --accion-viva: #1414a8;
+  --sobre-accion: #ffffff;
+  --elegida: #000080;
+  --elegida-viva: #1414a8;
+  --cabecera: linear-gradient(90deg, #000080, #0a64ad);
+  --sobre-cabecera: #ffffff;
+  --velo: #00000018;
+  --relieve: inset -1px -1px #0a0a0a, inset 1px 1px #ffffff, inset -2px -2px #808080, inset 2px 2px #dfdfdf;
+  --sombra-ficha: var(--relieve);
+  --radio: 0px;
+  --radio-ficha: 0px;
+  --radio-lugar: 0px;
+  --fuente: Tahoma, "Segoe UI", sans-serif;
+  --condensada: Tahoma, "Segoe UI", sans-serif;
+  color-scheme: light;
+}
+
+:root[data-tema="noventas"] { font-size: 14px; }
+:root[data-tema="noventas"] :is(.lugar, .plano, dialog) { border: 0; box-shadow: var(--relieve); }
+:root[data-tema="noventas"] .carcasa > header .plano { color: #000; background: #c0c0c0; }
+:root[data-tema="noventas"] .riel { background: #008080; }
+:root[data-tema="noventas"] .pie { background: var(--carcasa); box-shadow: inset 1px 1px #808080, inset -1px -1px #fff; }
+:root[data-tema="noventas"] :is(.tocar, .plano, .lugar):active { box-shadow: inset 1px 1px #0a0a0a, inset -1px -1px #fff, inset 2px 2px #808080; }
+
+[data-tema="comic"] {
+  --carcasa: #ffffff;
+  --hueco: #dff1ff;
+  --ficha: #ffffff;
+  --ficha-viva: #fff3b0;
+  --borde: #111111;
+  --contorno: #111111;
+  --texto: #111111;
+  --apagado: #44474e;
+  --luz: #d9142b;
+  --pico: #d9142b;
+  --accion: #d9142b;
+  --accion-viva: #b80f23;
+  --sobre-accion: #ffffff;
+  --elegida: #1660c4;
+  --elegida-viva: #1255ae;
+  --cabecera: #ffd60a;
+  --sobre-cabecera: #111111;
+  --velo: #11111118;
+  --sombra-ficha: inset 0 0 0 2px #111, 3px 3px #111;
+  --halo: 3px 3px #111;
+  color-scheme: light;
+}
+
+:root[data-tema="comic"] h1 { transform: rotate(-2deg); }
+:root[data-tema="comic"] .lista { background: radial-gradient(#1660c42e 1.5px, #0000 2px) 0 0 / 11px 11px; }
+:root[data-tema="comic"] .rejilla { gap: 12px; }
+:root[data-tema="comic"] :is(.plano, .fuerte, .cortar, .riel .lugar) { border: 2px solid #111; }
+:root[data-tema="comic"] .sonando { background: #ffd60a; }
+:root[data-tema="comic"] .ficha:has(.tocar:active) { transform: translate(2px, 2px); }
+
+/* Cabeceras de color: lo que llevan encima se dibuja con su propio tono. */
+:root:is([data-tema="cyberpunk"], [data-tema="atardecer"], [data-tema="noventas"], [data-tema="comic"]) .carcasa > header {
+  --hueco: #0000;
+  --borde: currentColor;
+  --contorno: currentColor;
+  --velo: #00000020;
+  --luz: currentColor;
+  --pico: #d9142b;
+}

@@ -43,7 +43,8 @@
     min-width: 0;
     overflow: hidden;
     background: var(--ficha);
-    border-radius: 8px;
+    border-radius: var(--radio-ficha);
+    box-shadow: var(--sombra-ficha);
   }
 
   .ficha:hover, .ficha:focus-within { background: var(--ficha-viva); }
@@ -58,10 +59,10 @@
     text-align: left;
     background: none;
     border: 0;
-    border-radius: 8px;
+    border-radius: var(--radio-ficha);
   }
 
-  .tocar:active { background: #ffffff14; }
+  .tocar:active { background: var(--velo); }
 
   .tocar:focus-visible { outline-offset: -3px; }
 
@@ -109,11 +110,11 @@
 
   .acciones-ficha :global(button:hover), .acciones-ficha :global(button[aria-pressed="true"]) { color: var(--texto); }
 
-  .sonando { box-shadow: inset 0 0 0 2px var(--luz); }
+  .sonando { box-shadow: inset 0 0 0 2px var(--luz), var(--halo); }
 
-  .elegida { background: #4a5bd4; }
+  .elegida { --texto: #fff; --apagado: #fff; color: #fff; background: var(--elegida); }
 
-  .elegida:hover, .elegida:focus-within { --ficha-viva: #5567e3; }
+  .elegida:hover, .elegida:focus-within { --ficha-viva: var(--elegida-viva); }
 
   .apagada .tocar { cursor: default; }
 

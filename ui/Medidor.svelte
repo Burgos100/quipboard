@@ -32,5 +32,5 @@
   }
 
   /* Tan alto que la voz se distorsiona. */
-  .alto { background: #f0836f; }
+  .alto { background: var(--pico); }
 </style>

@@ -98,7 +98,7 @@
     text-align: left;
     background: var(--hueco);
     border: 1px solid var(--contorno);
-    border-radius: 6px;
+    border-radius: var(--radio);
   }
 
   .tecla:hover, .grabando { border-color: var(--texto); }

@@ -154,6 +154,8 @@ Ventana transparente, siempre encima y sin robar el foco. Ocho huecos. Límites 
 
 **Reemplazada por el panel de la sección 3.2:** grises fríos y fichas planas. Siguen el amarillo reservado para lo que suena, los ocho colores (en la inicial de los sonidos sin emoji) y la letra Barlow.
 
+**Temas (22-12-2026):** nueve, cada uno un bloque de variables en `ui/temas.css`. `temas.test.ts` exige contraste 4.5:1 en el texto de todos. El amarillo reservado es de Grafito; cada tema tiene su propio color para lo que suena. Las letras que no trae Windows van incluidas.
+
 **Idea original: una caja de ritmos de escritorio.** Botones gruesos que se hunden al pulsarlos.
 
 - **Fondo:** grafito cálido, casi negro (`#171513`), sin degradados azul-violeta.

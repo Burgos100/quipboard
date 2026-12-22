@@ -17,8 +17,11 @@ Botonera de sonidos para Windows 11. El nombre junta *quip* (ocurrencia) y *clip
 - Guarda como botón los últimos 10 segundos de lo que sonó en el PC. Viene apagado, vive en memoria y nada llega al disco hasta que lo pides.
 - Medidor de tu micrófono.
 - Favoritos, categorías, buscador, emojis y ocho colores.
+- Nueve temas: Grafito, Medianoche, Cyberpunk, Neón, Atardecer, Terminal, Consola portátil, Noventas y Cómic.
 - Si desconectas el micrófono o los audífonos, se recupera sola.
 - Sin cuentas, sin nube y sin telemetría: todo queda en tu PC. Solo se conecta a internet en la pantalla «Importar de Discord», para bajar los audios que pidas y las imágenes de la lista.
+
+![Ocho de los temas: cambian los colores, la letra y la forma de los botones](docs/temas.png)
 
 ## Cómo usarla
 
@@ -65,7 +68,7 @@ Vencord modifica Discord y **va contra sus términos de servicio**: úsalo bajo 
 ```powershell
 npm run build            # revisa los tipos y construye la ventana; va primero
 cargo test --workspace   # no necesita dispositivos de audio
-npm test                 # reglas de los atajos y lectura de la lista de Discord
+npm test                 # atajos, contraste de los temas y lectura de la lista de Discord
 ```
 
 ## Licencia

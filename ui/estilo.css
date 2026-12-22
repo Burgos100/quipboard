@@ -1,5 +1,5 @@
-/* Gris de sala de voz; el amarillo es lo único encendido. */
-:root {
+/* El tema Grafito, y lo que los demás no cambian (temas.css). */
+:root, [data-tema] {
   --carcasa: #2b2d31;
   --hueco: #1e1f22;
   --ficha: #383a40;
@@ -12,9 +12,27 @@
   /* Reservado para lo que está sonando y para «en vivo». */
   --luz: #ffd02e;
   --tinta: #1a1b1e;
+  --halo: 0 0 #0000;
+  --pico: #f0836f;
+  --accion: #f2f3f5;
+  --accion-viva: #fff;
+  --sobre-accion: #1a1b1e;
+  --elegida: #4a5bd4;
+  --elegida-viva: #5567e3;
+  --cabecera: none;
+  --sobre-cabecera: var(--texto);
+  --velo: #ffffff12;
+  --sombra-ficha: none;
+  --radio: 6px;
+  --radio-ficha: 8px;
+  --radio-lugar: 12px;
   --condensada: "Barlow Condensed", "Arial Narrow", sans-serif;
+  --fuente: "Barlow", "Segoe UI", sans-serif;
   color-scheme: dark;
-  font: 400 15px/1.45 "Barlow", "Segoe UI", sans-serif;
+}
+
+:root {
+  font: 400 15px/1.45 var(--fuente);
   color: var(--texto);
   background: var(--carcasa);
 }
@@ -60,28 +78,28 @@ p { margin: 0; }
   padding: 7px 12px;
   background: none;
   border: 1px solid var(--borde);
-  border-radius: 6px;
+  border-radius: var(--radio);
 }
 
-.plano:hover { background: #ffffff12; }
+.plano:hover { background: var(--velo); }
 
 .fuerte {
   padding: 8px 16px;
   font-weight: 600;
-  color: var(--tinta);
-  background: var(--texto);
+  color: var(--sobre-accion);
+  background: var(--accion);
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radio);
 }
 
-.fuerte:hover { background: #fff; }
+.fuerte:hover { background: var(--accion-viva); }
 
 input[type="text"], input[type="search"], select {
   width: 100%;
   padding: 8px 10px;
   background: var(--hueco);
   border: 1px solid var(--contorno);
-  border-radius: 6px;
+  border-radius: var(--radio);
 }
 
 ::placeholder { color: var(--apagado); }
@@ -107,7 +125,7 @@ input[type="range"]::-webkit-slider-thumb {
   width: 16px;
   height: 26px;
   margin-top: -10px;
-  background: linear-gradient(90deg, var(--texto) 44%, var(--tinta) 44% 56%, var(--texto) 56%);
+  background: linear-gradient(90deg, var(--accion) 44%, var(--sobre-accion) 44% 56%, var(--accion) 56%);
   border: 0;
   border-radius: 3px;
 }
@@ -117,7 +135,7 @@ input[type="checkbox"] {
   height: 17px;
   margin: 0 6px 0 0;
   vertical-align: -3px;
-  accent-color: var(--texto);
+  accent-color: var(--accion);
 }
 
 /* La luz de «en vivo». */
@@ -142,7 +160,7 @@ dialog {
   color: var(--texto);
   background: var(--carcasa);
   border: 1px solid var(--contorno);
-  border-radius: 10px;
+  border-radius: calc(var(--radio) * 1.6);
 }
 
 dialog::backdrop { background: #000a; }

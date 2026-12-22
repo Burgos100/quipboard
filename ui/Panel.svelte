@@ -134,7 +134,7 @@
     font: 700 15px/1 var(--condensada);
     background: var(--ficha);
     border: 0;
-    border-radius: 12px;
+    border-radius: var(--radio-lugar);
   }
 
   .riel :global(.lugar:hover) { background: var(--ficha-viva); }
@@ -182,7 +182,7 @@
     color: var(--apagado);
     background: none;
     border: 0;
-    border-radius: 6px;
+    border-radius: var(--radio);
   }
 
   .herramientas :global(button:hover) { color: var(--texto); background: var(--ficha); }
