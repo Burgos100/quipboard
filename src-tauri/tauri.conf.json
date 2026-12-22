@@ -43,5 +43,16 @@
         "installerHooks": "instalador.nsh"
       }
     }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IERERUE5RjBGOEZFMUY0RkEKUldUNjlPR1BENS9xM2NHUUZXU0dhblhncTZIM1g1NkdIL2lmdW44amR0OEczZndwalk3WU1KajQK",
+      "endpoints": [
+        "https://raw.githubusercontent.com/Burgos100/quipboard/main/actualizacion.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
+    }
   }
 }

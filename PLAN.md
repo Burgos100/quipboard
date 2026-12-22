@@ -85,7 +85,7 @@ Base de estos pasos:
 - La instalación exige extraer el zip, ejecutar como administrador y reiniciar. [V: [manual de VB-CABLE](https://vb-audio.com/Cable/VBCABLE_ReferenceManual.pdf), p. 4]
 - Windows puede poner el cable recién instalado como dispositivo predeterminado, y entonces dejas de oír el PC. [V: mismo manual, apartado "Set VB-Cable as default device"]
 - Las apps de escritorio dependen del interruptor "Permitir que las aplicaciones de escritorio accedan al micrófono". [V: [soporte de Microsoft](https://support.microsoft.com/en-us/windows/turn-on-app-permissions-for-your-microphone-in-windows-94991183-f69d-b4cf-4679-c98ca45f577a)]
-- La supresión de ruido y la cancelación de eco pueden borrar los sonidos. Soundpad recomienda desactivarlas. [V: [FAQ de Soundpad](https://www.leppsoft.com/soundpad/en/help/faq)] Los nombres exactos de los menús de Discord no se pudieron comprobar (su web bloqueó la consulta): se revisan al escribir el paso 6.
+- La supresión de ruido y la cancelación de eco pueden borrar los sonidos. Soundpad recomienda desactivarlas. Con Krisp, eco y ganancia automática encendidos, los amigos del usuario no entendían los sonidos; al cambiar esos ajustes se oyeron bien (22-12-2026). [V: [FAQ de Soundpad](https://www.leppsoft.com/soundpad/en/help/faq)] Los nombres exactos de los menús de Discord no se pudieron comprobar (su web bloqueó la consulta): se revisan al escribir el paso 6.
 
 ### 3.2 Pantalla principal
 
@@ -668,6 +668,14 @@ Empieza con una prueba corta de la ventana encima de un juego. Si no convence, s
 - [ ] Soltar reproduce el hueco apuntado; soltar en el centro no hace nada.
 - [ ] Con un juego como administrador o en exclusiva, funciona o explica por qué no.
 
+### Versión 0.6 (22-12-2026)
+
+VB-CABLE dentro del instalador; sonidos cargados al abrir; reserva de voz que crece 10 ms por corte, de 20 a 50 ms; la ventana recibe solo lo que cambia; audios de Discord en binario y tres descargas a la vez; actualizaciones firmadas desde Ajustes.
+
+- [x] Una actualización alterada se rechaza y una bien firmada lanza su instalador. (Con un instalador de mentira.)
+- [ ] Instalar VB-CABLE desde la guía en un Windows sin él.
+- [ ] Actualizar de verdad de una versión publicada a la siguiente.
+
 ### Fase 7: versión 1.0
 
 **Entregables:** instalador firmado, licencias, guía de uso y nombre definitivo comprobado.
@@ -738,6 +746,12 @@ Comprobado en este PC el 21-12-2026:
 4. **Tiempo real.** El código no puede bloquear, usar memoria paginable ni añadir mucha latencia. [V: página del punto 1]
 
 5. **Fallos.** Tras 10 errores seguidos, Windows desactiva los efectos de ese dispositivo. [V: misma página] Un fallo nuestro podría dejar al usuario sin las mejoras de su fabricante.
+
+### Visto el 22-12-2026
+
+- [Hush](https://github.com/exelaguilar/hush) (Rust, MIT) y [opensoundboard](https://github.com/kafuexe/opensoundboard) (GPL-3.0: no copiar código) ponen un APO sin firmar sobre micrófonos ajenos y no mencionan `DisableProtectedAudioDG`. El segundo afirma que Windows 11 25H2 lo carga. Falta comprobarlo aquí. [S]
+- Las apps que capturan en modo directo se saltan el APO. El Discord del usuario tiene activa una opción que parece hacerlo. [S]
+- Un controlador propio queda descartado por ahora: desde la segunda mitad de 2027 Microsoft exige HLK y WHCP a los controladores nuevos. [V: [Microsoft](https://techcommunity.microsoft.com/blog/hardware-dev-center/driver-certification-requirements-are-changing-attestation-signing-for-testing-w/4583417)]
 
 ### Lo que no está confirmado
 

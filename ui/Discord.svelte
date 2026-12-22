@@ -1,16 +1,16 @@
 <script lang="ts">
   import { invoke } from "@tauri-apps/api/core";
   import { SvelteSet } from "svelte/reactivity";
-  import { bajar, incluir, leerLista, type Servidor, type SonidoDiscord } from "./discord.ts";
+  import { bajar, empacar, incluir, leerLista, type Servidor, type SonidoDiscord } from "./discord.ts";
   import Ficha from "./Ficha.svelte";
   import Icono from "./Icono.svelte";
   import Panel from "./Panel.svelte";
-  import { plano, type Sonido } from "./tipos";
+  import { plano, type Agregado, type Sonido } from "./tipos";
 
   interface Props {
     sonidos: Sonido[];
     /** Se llama tras cada sonido agregado. */
-    alAgregar: () => Promise<void>;
+    alAgregar: (a: Agregado) => void;
     alCerrar: () => void;
   }
   const { sonidos, alAgregar, alCerrar }: Props = $props();
@@ -74,7 +74,7 @@
     try {
       const datos = await bajar(s.id);
       // Si ya pidió otro, este llega tarde.
-      if (mio === pedido) await invoke("oir_de_discord", { datos });
+      if (mio === pedido) await invoke("oir_de_discord", datos);
     } catch (e) {
       error = `${s.nombre}: ${e}`;
     }
@@ -90,16 +90,25 @@
     const fallos: string[] = [];
     error = "";
     quedan = lista.length;
-    // De a uno: es amable con Discord y se ve avanzar.
-    for (const { v, s } of lista) {
+    const iconos = new Map<string, Promise<string | null>>();
+    const traer = ({ v, s }: (typeof lista)[number]) => {
+      if (!iconos.has(v.id)) iconos.set(v.id, incluir(v.icono));
+      const todo = Promise.all([bajar(s.id), incluir(s.emoji), iconos.get(v.id)!]);
+      // El fallo se guarda hasta que le toque: así no detiene a los demás.
+      return todo.then(([audio, emoji, icono]) => ({ audio, emoji, icono }), (fallo: unknown) => ({ fallo }));
+    };
+    // Tres descargas a la vez como mucho, para no abusar de Discord. Se agregan en orden.
+    const A_LA_VEZ = 3;
+    const cola = lista.slice(0, A_LA_VEZ).map(traer);
+    for (const [i, { v, s }] of lista.entries()) {
+      const r = await cola.shift()!;
+      const siguiente = lista[i + A_LA_VEZ];
+      if (siguiente) cola.push(traer(siguiente));
       try {
-        const [datos, emoji, icono] = await Promise.all([bajar(s.id), incluir(s.emoji), incluir(v.icono)]);
-        await invoke("agregar_de_discord", {
-          sonido: { id: s.id, nombre: s.nombre, emoji, servidor: v.nombre, icono },
-          datos,
-        });
+        if ("fallo" in r) throw r.fallo;
+        const datos = { id: s.id, nombre: s.nombre, emoji: r.emoji, servidor: v.nombre, icono: r.icono };
+        alAgregar(await invoke<Agregado>("agregar_de_discord", empacar(datos, r.audio)));
         elegidos.delete(s.id);
-        await alAgregar();
       } catch (e) {
         fallos.push(`${s.nombre}: ${e}`);
       }

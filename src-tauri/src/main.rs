@@ -17,15 +17,19 @@ use motor::importar::{db_a_lineal, ganancia_de};
 use motor::mezclador::Sonido as Audio;
 use motor::prueba::{self, campana};
 use motor::salida::{EstadoSalida, Monitor, SalidaCable};
-use motor::{AlRepetir, Motor, dispositivos, iniciar_com};
+use motor::{AlRepetir, HZ, Motor, dispositivos, iniciar_com};
 use serde::{Deserialize, Serialize};
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::ipc::{InvokeBody, Request};
 use tauri::{AppHandle, Emitter, Manager, State, WindowEvent, Wry};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
+use tauri_plugin_updater::UpdaterExt;
 use uuid::Uuid;
 use windows::Win32::System::SystemInformation::GetLocalTime;
-use windows::Win32::UI::Shell::ShellExecuteW;
+use windows::Win32::Foundation::{CloseHandle, ERROR_CANCELLED};
+use windows::Win32::System::Threading::{INFINITE, WaitForSingleObject};
+use windows::Win32::UI::Shell::{SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW, ShellExecuteW};
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
 /// Memoria máxima para sonidos ya leídos.
@@ -60,7 +64,7 @@ fn tomar<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 
 // ---------- Lo que ve la ventana ----------
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 struct SonidoVista {
     #[serde(flatten)]
     sonido: Sonido,
@@ -99,20 +103,38 @@ struct Dispositivo {
     nombre: String,
 }
 
+/// Lo que cambia sin tocar los sonidos: así no viajan sus imágenes de nuevo.
+#[derive(Clone, Serialize)]
+struct Cambio {
+    ajustes: Ajustes,
+    ocupados: Vec<String>,
+}
+
 #[derive(Serialize)]
-struct Fallo {
-    archivo: String,
-    motivo: String,
+struct Agregado {
+    sonido: SonidoVista,
+    categoria: Option<Categoria>,
+}
+
+fn sonido_vista(b: &Biblioteca, s: &Sonido) -> SonidoVista {
+    SonidoVista { sonido: s.clone(), perdido: !b.ruta(s.id).exists() }
+}
+
+fn ver_sonido(app: &Quipboard, id: Uuid) -> Res<SonidoVista> {
+    let b = tomar(&app.biblioteca);
+    Ok(sonido_vista(&b, b.sonido(id)?))
+}
+
+fn avisar_cambio(app: &AppHandle) {
+    let q = app.state::<Quipboard>();
+    let ocupados = tomar(&q.ocupados).clone();
+    let ajustes = tomar(&q.biblioteca).ajustes.clone();
+    let _ = app.emit("cambio", Cambio { ajustes, ocupados });
 }
 
 fn vista(b: &Biblioteca, ocupados: Vec<String>) -> Vista {
-    let sonidos = b
-        .sonidos()
-        .iter()
-        .map(|s| SonidoVista { sonido: s.clone(), perdido: !b.ruta(s.id).exists() })
-        .collect();
     Vista {
-        sonidos,
+        sonidos: b.sonidos().iter().map(|s| sonido_vista(b, s)).collect(),
         categorias: b.categorias().to_vec(),
         ajustes: b.ajustes.clone(),
         aviso: b.aviso.clone(),
@@ -165,11 +187,7 @@ fn sonar(ventana: AppHandle, id: Uuid) -> Res<()> {
 
 fn reproducir(ventana: &AppHandle, id: Uuid) -> Res<()> {
     let app = ventana.state::<Quipboard>();
-    let (datos, ruta) = {
-        let b = tomar(&app.biblioteca);
-        (b.sonido(id)?.clone(), b.ruta(id))
-    };
-    let audio = cargar(&mut tomar(&app.cache), &datos, &ruta)?;
+    let (audio, datos) = audio_de(&app, id)?;
     let repetir = match datos.al_repetir {
         Repetir::Reiniciar => AlRepetir::Reiniciar,
         Repetir::Superponer => AlRepetir::Superponer,
@@ -180,6 +198,39 @@ fn reproducir(ventana: &AppHandle, id: Uuid) -> Res<()> {
     let ms = if motor.progreso(id.as_u128()).is_some() { datos.suena_ms() } else { 0 };
     let _ = ventana.emit("suena", Suena { id, ms });
     Ok(())
+}
+
+/// La caché se toma antes que los datos: si alguien edita el sonido a mitad de la lectura, lo quita
+/// de la caché después y no queda la versión vieja.
+fn audio_de(app: &Quipboard, id: Uuid) -> Res<(Arc<Audio>, Sonido)> {
+    let mut cache = tomar(&app.cache);
+    let (datos, ruta) = {
+        let b = tomar(&app.biblioteca);
+        (b.sonido(id)?.clone(), b.ruta(id))
+    };
+    Ok((cargar(&mut cache, &datos, &ruta)?, datos))
+}
+
+/// Qué sonidos caben en la caché, con los que tienen atajo o son favoritos primero.
+fn para_precargar(sonidos: &[Sonido]) -> Vec<Uuid> {
+    let mut orden: Vec<&Sonido> = sonidos.iter().collect();
+    orden.sort_by_key(|s| s.atajo.is_none() && !s.favorito);
+    let mut libre = CACHE;
+    orden.retain(|s| {
+        let bytes = s.suena_ms() as usize * HZ / 1_000 * 4;
+        let cabe = bytes <= libre;
+        libre -= if cabe { bytes } else { 0 };
+        cabe
+    });
+    orden.into_iter().map(|s| s.id).collect()
+}
+
+/// El primer toque no espera al disco.
+fn precargar(app: &Quipboard) {
+    let ids = para_precargar(tomar(&app.biblioteca).sonidos());
+    for id in ids {
+        let _ = audio_de(app, id);
+    }
 }
 
 fn cargar(cache: &mut Vec<Arc<Audio>>, s: &Sonido, ruta: &Path) -> Res<Arc<Audio>> {
@@ -211,11 +262,7 @@ fn oir(app: &Quipboard, muestras: Vec<i16>, ganancia: f32) {
 
 #[tauri::command(async)]
 fn oir_para_mi(app: State<Quipboard>, id: Uuid) -> Res<()> {
-    let (datos, ruta) = {
-        let b = tomar(&app.biblioteca);
-        (b.sonido(id)?.clone(), b.ruta(id))
-    };
-    let audio = cargar(&mut tomar(&app.cache), &datos, &ruta)?;
+    let (audio, _) = audio_de(&app, id)?;
     oir(&app, audio.muestras.clone(), audio.ganancia);
     Ok(())
 }
@@ -244,18 +291,41 @@ fn dejar_de_oir(app: State<Quipboard>) {
     tomar(&app.motor).detener(0);
 }
 
+fn cuerpo<'a>(pedido: &'a Request) -> Res<&'a [u8]> {
+    match pedido.body() {
+        InvokeBody::Raw(datos) => Ok(datos),
+        InvokeBody::Json(_) => Err("El audio llegó en un formato inesperado.".into()),
+    }
+}
+
+/// Separa un JSON y el audio que viene detrás: `[largo del JSON en 4 bytes][JSON][audio]`.
+fn separar(datos: &[u8]) -> Option<(&[u8], &[u8])> {
+    let (largo, resto) = datos.split_first_chunk::<4>()?;
+    resto.split_at_checked(u32::from_le_bytes(*largo) as usize)
+}
+
 // La ventana descarga el audio: solo tiene permiso para conectarse al servidor de audios de Discord.
 #[tauri::command(async)]
-fn oir_de_discord(app: State<Quipboard>, datos: Vec<u8>) -> Res<()> {
-    let audio = decodificar(datos)?;
+fn oir_de_discord(app: State<Quipboard>, pedido: Request) -> Res<()> {
+    let audio = decodificar(cuerpo(&pedido)?.to_vec())?;
     oir(&app, audio.muestras, db_a_lineal(audio.ganancia_db));
     Ok(())
 }
 
 #[tauri::command(async)]
-fn agregar_de_discord(app: State<Quipboard>, sonido: DeDiscord, datos: Vec<u8>) -> Res<()> {
-    let nuevo = Preparado::new(&sonido.nombre, decodificar(datos)?);
-    tomar(&app.biblioteca).agregar_de_discord(nuevo, sonido).map(|_| ())
+fn agregar_de_discord(app: State<Quipboard>, pedido: Request) -> Res<Agregado> {
+    let (datos, audio) = separar(cuerpo(&pedido)?).ok_or("El audio llegó incompleto.")?;
+    let sonido: DeDiscord = serde_json::from_slice(datos).map_err(|e| e.to_string())?;
+    let nuevo = Preparado::new(&sonido.nombre, decodificar(audio.to_vec())?);
+    let agregado = {
+        let mut b = tomar(&app.biblioteca);
+        let id = b.agregar_de_discord(nuevo, sonido)?;
+        let s = b.sonido(id)?;
+        let categoria = b.categorias().iter().find(|c| Some(c.id) == s.categoria).cloned();
+        Agregado { sonido: sonido_vista(&b, s), categoria }
+    };
+    let _ = audio_de(&app, agregado.sonido.sonido.id);
+    Ok(agregado)
 }
 
 fn cortar(app: &AppHandle) {
@@ -268,31 +338,30 @@ fn cortar_todo(ventana: AppHandle) {
     cortar(&ventana);
 }
 
-/// Los que fallan se informan sin frenar a los demás.
 #[tauri::command(async)]
-fn importar(app: State<Quipboard>, rutas: Vec<PathBuf>, categoria: Option<Uuid>) -> Vec<Fallo> {
-    let mut fallos = Vec::new();
-    for ruta in rutas {
-        let r = if ruta.is_dir() {
-            Err("Es una carpeta. Suelta los archivos que tiene dentro.".into())
-        } else {
-            preparar(&ruta).and_then(|p| tomar(&app.biblioteca).agregar(p, categoria).map(|_| ()))
-        };
-        if let Err(motivo) = r {
-            let archivo = ruta.file_name().unwrap_or_default().to_string_lossy().into_owned();
-            fallos.push(Fallo { archivo, motivo });
+fn importar(app: State<Quipboard>, ruta: PathBuf, categoria: Option<Uuid>) -> Res<SonidoVista> {
+    let hacer = || {
+        if ruta.is_dir() {
+            return Err("Es una carpeta. Suelta los archivos que tiene dentro.".into());
         }
-    }
-    fallos
+        let nuevo = preparar(&ruta)?;
+        let id = tomar(&app.biblioteca).agregar(nuevo, categoria)?;
+        let _ = audio_de(&app, id);
+        ver_sonido(&app, id)
+    };
+    hacer().map_err(|motivo: String| {
+        format!("{}: {motivo}", ruta.file_name().unwrap_or_default().to_string_lossy())
+    })
 }
 
 #[tauri::command(async)]
-fn editar_sonido(ventana: AppHandle, app: State<Quipboard>, id: Uuid, cambios: Cambios) -> Res<()> {
+fn editar_sonido(ventana: AppHandle, app: State<Quipboard>, id: Uuid, cambios: Cambios) -> Res<SonidoVista> {
     tomar(&app.biblioteca).editar(id, cambios)?;
     // La ganancia va dentro del sonido cargado.
     tomar(&app.cache).retain(|a| a.id != id.as_u128());
+    let _ = audio_de(&app, id);
     registrar_atajos(&ventana);
-    Ok(())
+    ver_sonido(&app, id)
 }
 
 #[tauri::command(async)]
@@ -327,12 +396,12 @@ fn a_la_papelera(ruta: &Path) -> bool {
 }
 
 #[tauri::command(async)]
-fn crear_categoria(app: State<Quipboard>, nombre: String) -> Res<Uuid> {
+fn crear_categoria(app: State<Quipboard>, nombre: String) -> Res<Categoria> {
     tomar(&app.biblioteca).crear_categoria(&nombre)
 }
 
 #[tauri::command(async)]
-fn renombrar_categoria(app: State<Quipboard>, id: Uuid, nombre: String) -> Res<()> {
+fn renombrar_categoria(app: State<Quipboard>, id: Uuid, nombre: String) -> Res<Categoria> {
     tomar(&app.biblioteca).renombrar_categoria(id, &nombre)
 }
 
@@ -368,14 +437,17 @@ fn elegir_dispositivos(
     microfono: Option<String>,
     auriculares: Option<String>,
 ) -> Res<()> {
-    let mut b = tomar(&app.biblioteca);
-    let mut m = tomar(&app.motor);
-    m.elegir_microfono(microfono.clone());
-    m.elegir_auriculares(auriculares.clone());
-    b.ajustes.microfono = microfono;
-    b.ajustes.auriculares = auriculares;
-    let _ = ventana.emit("cambio", ());
-    b.guardar_ajustes()
+    let r = {
+        let mut b = tomar(&app.biblioteca);
+        let mut m = tomar(&app.motor);
+        m.elegir_microfono(microfono.clone());
+        m.elegir_auriculares(auriculares.clone());
+        b.ajustes.microfono = microfono;
+        b.ajustes.auriculares = auriculares;
+        b.guardar_ajustes()
+    };
+    avisar_cambio(&ventana);
+    r
 }
 
 /// El usuario ya leyó que la app sigue abierta en la bandeja.
@@ -404,7 +476,7 @@ fn registrar_atajos(app: &AppHandle) {
         atajos.into_iter().map(|a| a.atajo).filter(|a| teclas.register(a.as_str()).is_err());
     let ocupados = ocupados.collect();
     *tomar(&q.ocupados) = ocupados;
-    let _ = app.emit("cambio", ());
+    avisar_cambio(app);
 }
 
 /// Mientras se graba un atajo nuevo, los actuales se sueltan: si no, Windows no los entrega.
@@ -527,7 +599,7 @@ fn poner_captura(app: &AppHandle, activa: bool) -> Res<()> {
         b.ajustes.captura = activa;
         b.guardar_ajustes()
     };
-    let _ = app.emit("cambio", ());
+    avisar_cambio(app);
     r
 }
 
@@ -552,7 +624,8 @@ fn guardar_lo_ultimo(app: &AppHandle) -> Res<()> {
     let t = unsafe { GetLocalTime() };
     let nombre = format!("Captura {:02}:{:02}", t.wHour, t.wMinute);
     let id = tomar(&q.biblioteca).agregar(Preparado::new(&nombre, audio), None)?;
-    let _ = app.emit("guardado", id);
+    let _ = audio_de(&q, id);
+    let _ = app.emit("guardado", ver_sonido(&q, id)?);
     Ok(())
 }
 
@@ -562,12 +635,81 @@ fn guardar_lo_ultimo(app: &AppHandle) -> Res<()> {
 struct Cable {
     instalado: bool,
     es_altavoz: bool,
+    /// Esta copia de Quipboard trae el instalador de VB-CABLE.
+    incluido: bool,
+}
+
+/// El instalador original de VB-Audio, que viaja sin cambios junto a la app.
+fn instalador_cable(app: &AppHandle) -> Option<PathBuf> {
+    let ruta = app.path().resolve("vbcable/VBCABLE_Setup_x64.exe", tauri::path::BaseDirectory::Resource);
+    ruta.ok().filter(|r| r.exists())
 }
 
 #[tauri::command(async)]
-fn estado_cable() -> Cable {
+fn estado_cable(app: AppHandle) -> Cable {
     let _ = iniciar_com();
-    Cable { instalado: dispositivos::hay_cable(), es_altavoz: dispositivos::el_altavoz_es_el_cable() }
+    Cable {
+        instalado: dispositivos::hay_cable(),
+        es_altavoz: dispositivos::el_altavoz_es_el_cable(),
+        incluido: instalador_cable(&app).is_some(),
+    }
+}
+
+/// Windows pide permiso de administrador. Termina cuando el instalador se cierra.
+#[tauri::command(async)]
+fn instalar_cable(app: AppHandle) -> Res<()> {
+    let ruta = instalador_cable(&app).ok_or("Esta copia no trae VB-CABLE. Descárgalo de su web.")?;
+    let ruta = sin_prefijo(&ruta);
+    let carpeta = ruta.trim_end_matches("VBCABLE_Setup_x64.exe").into();
+    let (ruta, carpeta): (windows::core::HSTRING, windows::core::HSTRING) = (ruta.into(), carpeta);
+    let _ = iniciar_com();
+    let mut pedido = SHELLEXECUTEINFOW {
+        cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
+        fMask: SEE_MASK_NOCLOSEPROCESS,
+        lpVerb: windows::core::w!("runas"),
+        lpFile: windows::core::PCWSTR(ruta.as_ptr()),
+        lpParameters: windows::core::w!("-i -h"),
+        lpDirectory: windows::core::PCWSTR(carpeta.as_ptr()),
+        nShow: SW_SHOWNORMAL.0,
+        ..Default::default()
+    };
+    // SAFETY: los textos viven durante la llamada y el proceso se cierra una sola vez.
+    unsafe {
+        ShellExecuteExW(&mut pedido).map_err(|e| {
+            if e.code() == ERROR_CANCELLED.to_hresult() {
+                "Windows no recibió tu permiso, así que no se instaló nada.".to_string()
+            } else {
+                format!("No se pudo abrir el instalador de VB-CABLE: {e}")
+            }
+        })?;
+        WaitForSingleObject(pedido.hProcess, INFINITE);
+        let _ = CloseHandle(pedido.hProcess);
+    }
+    Ok(())
+}
+
+/// Windows no abre rutas con el prefijo `\\?\`.
+fn sin_prefijo(ruta: &Path) -> String {
+    ruta.to_string_lossy().trim_start_matches(r"\\?\").to_string()
+}
+
+// ---------- Actualizaciones ----------
+// Solo cuando el usuario lo pide: Quipboard no se conecta por su cuenta.
+
+#[tauri::command]
+async fn buscar_version(app: AppHandle) -> Res<Option<String>> {
+    let nueva = app.updater().map_err(|e| e.to_string())?.check().await;
+    let nueva = nueva.map_err(|e| format!("No se pudo buscar una versión nueva. Revisa tu internet. ({e})"))?;
+    Ok(nueva.map(|n| n.version))
+}
+
+/// Descarga, comprueba la firma e instala. Si todo va bien no vuelve: Quipboard se cierra y se abre.
+#[tauri::command]
+async fn actualizar(app: AppHandle) -> Res<()> {
+    let nueva = app.updater().map_err(|e| e.to_string())?.check().await.map_err(|e| e.to_string())?;
+    let nueva = nueva.ok_or("Ya tienes la última versión.")?;
+    let r = nueva.download_and_install(|_, _| {}, || {}).await;
+    r.map_err(|e| format!("No se pudo actualizar. Tu versión sigue igual. ({e})"))
 }
 
 /// Se guarda en cada paso: instalar el cable obliga a reiniciar el PC.
@@ -632,11 +774,8 @@ fn abrir_enlace(app: AppHandle, enlace: Enlace) -> Res<()> {
         Enlace::Licencias => app
             .path()
             .resolve("licencias.txt", tauri::path::BaseDirectory::Resource)
-            .map_err(|e| e.to_string())?
-            .to_string_lossy()
-            // Windows no abre rutas con este prefijo.
-            .trim_start_matches(r"\\?\")
-            .to_string(),
+            .map(|r| sin_prefijo(&r))
+            .map_err(|e| e.to_string())?,
     };
     let destino: String = destino;
     let _ = iniciar_com();
@@ -698,6 +837,8 @@ fn bandeja(app: &tauri::App) -> tauri::Result<()> {
 
 /// Avisa a la ventana solo cuando algo cambia.
 fn vigilar_estado(app: AppHandle) {
+    let otra = app.clone();
+    std::thread::spawn(move || precargar(&otra.state::<Quipboard>()));
     std::thread::spawn(move || {
         registrar_atajos(&app);
         if tomar(&app.state::<Quipboard>().biblioteca).ajustes.captura
@@ -730,6 +871,7 @@ fn main() {
         // Debe ir primero: abrirla otra vez muestra la que ya existe.
         .plugin(tauri_plugin_single_instance::init(|app, _, _| mostrar(app)))
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, tecla, e| {
@@ -816,6 +958,9 @@ fn main() {
             activar_captura,
             guardar_ultimo,
             estado_cable,
+            instalar_cable,
+            buscar_version,
+            actualizar,
             guardar_paso,
             probar_auriculares,
             prueba_completa,
@@ -825,4 +970,32 @@ fn main() {
         ])
         .run(tauri::generate_context!())
         .expect("no se pudo iniciar Quipboard");
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    #[test]
+    fn el_audio_de_discord_se_separa_de_sus_datos() {
+        assert_eq!(separar(b"\x02\0\0\0{}audio"), Some((&b"{}"[..], &b"audio"[..])));
+        for roto in [&b""[..], b"\x02\0", b"\xff\xff\xff\xff{}"] {
+            assert_eq!(separar(roto), None);
+        }
+    }
+
+    #[test]
+    fn se_precarga_lo_que_cabe_y_lo_favorito_primero() {
+        let sonido = |ms: u32, favorito: bool| -> Sonido {
+            serde_json::from_value(serde_json::json!({
+                "id": Uuid::new_v4(), "nombre": "x", "color": "hielo", "categoria": null,
+                "duracion_ms": ms, "volumen_db": 0, "ganancia_normalizacion_db": 0,
+                "normalizar": true, "al_repetir": "detener", "favorito": favorito,
+            }))
+            .unwrap()
+        };
+        // Caben unos 349 s: el segundo de 200 s sobra, pero el corto de después no.
+        let s = [sonido(200_000, false), sonido(200_000, true), sonido(1_000, false)];
+        assert_eq!(para_precargar(&s), [s[1].id, s[2].id]);
+    }
 }

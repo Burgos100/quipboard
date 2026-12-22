@@ -18,7 +18,10 @@
   const { ajustes, nivel, alFallar, alCerrar }: Props = $props();
 
   let paso = $state(untrack(() => (ajustes.guia < PASOS ? ajustes.guia : 0)));
-  let cable = $state({ instalado: false, es_altavoz: false });
+  let cable = $state({ instalado: false, es_altavoz: false, incluido: false });
+  let instalando = $state(false);
+  /** Se instaló en esta sesión: falta reiniciar. */
+  let recien = $state(false);
   let voz = $state(false);
   let campana = $state(false);
   let probando = $state(false);
@@ -58,6 +61,17 @@
     titulo.focus();
   }
 
+  async function instalar() {
+    instalando = true;
+    try {
+      await invoke("instalar_cable");
+      recien = true;
+    } catch (e) {
+      alFallar(e);
+    }
+    instalando = false;
+  }
+
   async function probar() {
     probando = true;
     prueba = undefined;
@@ -82,11 +96,20 @@
 
     {#if paso === 0}
       <p>
-        Quipboard mete tus sonidos en el chat de voz por medio de VB-CABLE, una app gratuita de VB-Audio.
-        Si te sirve, puedes donarles en su web.
+        Quipboard mete tus sonidos en el chat de voz por medio de VB-CABLE, una app de VB-Audio
+        (www.vb-cable.com). Es donationware: si te sirve, puedes donarles.
       </p>
-      {#if cable.instalado}
+      {#if recien}
+        <p class="bien" role="status">El instalador de VB-CABLE terminó.</p>
+        <p>Reinicia el PC para que Windows lo active y vuelve a abrir Quipboard: seguirás desde aquí.</p>
+      {:else if cable.instalado}
         <p class="bien" role="status">VB-CABLE ya está instalado.</p>
+      {:else if cable.incluido}
+        <p>Windows te pedirá permiso para instalarlo. Al terminar tendrás que reiniciar el PC.</p>
+        <button class="fuerte" disabled={instalando} onclick={instalar}>
+          {instalando ? "Instalando…" : "Instalar VB-CABLE"}
+        </button>
+        <button class="plano" onclick={() => abrir("vb_cable")}>Conocer VB-CABLE o donar</button>
       {:else}
         <ol>
           <li>Descárgalo de su web y extrae todo el zip en una carpeta.</li>
@@ -149,7 +172,10 @@
     {:else}
       <ul>
         <li>En los ajustes de voz de Discord, elige «CABLE Output» como dispositivo de entrada.</li>
-        <li>Si oyen tu voz pero no los sonidos, apaga ahí la supresión de ruido.</li>
+        <li>
+          Ahí mismo, apaga la supresión de ruido, la cancelación de eco y el control automático de
+          ganancia: están hechos para voces y estropean los sonidos.
+        </li>
         <li>
           En un juego, elígelo en sus ajustes de voz. Si no deja, ponlo como micrófono predeterminado de
           Windows, pero antes elige el tuyo por su nombre en el paso 2.

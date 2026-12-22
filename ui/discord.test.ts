@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { leerLista } from "./discord.ts";
+import { empacar, leerLista } from "./discord.ts";
 
 const ID = "1277487942318686248";
 
@@ -42,4 +42,11 @@ test("descarta lo que no es un número o no viene de la lista", () => {
   for (const p of ["", "hola", "null", "[]", "{}", enlaceAjeno, '{"quipboard":1,"servidores":[]}']) {
     assert.throws(() => leerLista(p), undefined, p);
   }
+});
+
+test("junta los datos y el audio", () => {
+  const p = empacar({ n: "ñ" }, new Uint8Array([7, 8]));
+  assert.deepEqual([...p.slice(0, 4)], [10, 0, 0, 0]);
+  assert.equal(new TextDecoder().decode(p.slice(4, 14)), '{"n":"ñ"}');
+  assert.deepEqual([...p.slice(14)], [7, 8]);
 });

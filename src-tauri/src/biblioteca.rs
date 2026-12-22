@@ -460,23 +460,25 @@ impl Biblioteca {
         Ok(fs::rename(&original, &legible).is_ok().then_some(legible))
     }
 
-    pub fn crear_categoria(&mut self, nombre: &str) -> Res<Uuid> {
-        let nombre = nombre_valido(nombre)?;
-        let id = Uuid::new_v4();
+    pub fn crear_categoria(&mut self, nombre: &str) -> Res<Categoria> {
+        let nueva = Categoria { id: Uuid::new_v4(), nombre: nombre_valido(nombre)?, icono: None };
         self.cambiar(|d| {
-            d.categorias.push(Categoria { id, nombre, icono: None });
+            d.categorias.push(nueva.clone());
             Ok(())
         })?;
-        Ok(id)
+        Ok(nueva)
     }
 
-    pub fn renombrar_categoria(&mut self, id: Uuid, nombre: &str) -> Res<()> {
+    pub fn renombrar_categoria(&mut self, id: Uuid, nombre: &str) -> Res<Categoria> {
         let nombre = nombre_valido(nombre)?;
+        let mut cambiada = None;
         self.cambiar(|d| {
-            let c = d.categorias.iter_mut().find(|c| c.id == id);
-            c.ok_or("Esa categoría ya no existe.")?.nombre = nombre;
+            let c = d.categorias.iter_mut().find(|c| c.id == id).ok_or("Esa categoría ya no existe.")?;
+            c.nombre = nombre;
+            cambiada = Some(c.clone());
             Ok(())
-        })
+        })?;
+        cambiada.ok_or("Esa categoría ya no existe.".into())
     }
 
     /// Los sonidos de la categoría se conservan, sin categoría.
@@ -604,7 +606,7 @@ mod pruebas {
     fn todo_sobrevive_a_un_cierre() {
         let c = Carpeta::new();
         let mut b = c.abrir();
-        let memes = b.crear_categoria("  Memes ").unwrap();
+        let memes = b.crear_categoria("  Memes ").unwrap().id;
         b.agregar(audio("Bocina"), Some(memes)).unwrap();
         let id = b.sonidos()[0].id;
         let cambios = r#"{"nombre":"Corneta","color":"hielo","categoria":null,"volumen_db":99,
@@ -759,7 +761,7 @@ mod pruebas {
     fn quitar_un_sonido_y_una_categoria() {
         let c = Carpeta::new();
         let mut b = c.abrir();
-        let cat = b.crear_categoria("Memes").unwrap();
+        let cat = b.crear_categoria("Memes").unwrap().id;
         b.agregar(audio("¿Qué? a/b"), Some(cat)).unwrap();
         b.agregar(audio("Otro"), Some(cat)).unwrap();
         b.quitar_categoria(cat).unwrap();

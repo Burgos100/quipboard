@@ -76,9 +76,9 @@ export interface Dispositivo {
   nombre: string;
 }
 
-export interface Fallo {
-  archivo: string;
-  motivo: string;
+export interface Agregado {
+  sonido: Sonido;
+  categoria: Categoria | null;
 }
 
 export const ESTADOS: Record<Estado, { titulo: string; ayuda: string }> = {
@@ -88,7 +88,7 @@ export const ESTADOS: Record<Estado, { titulo: string; ayuda: string }> = {
   },
   sin_cable: {
     titulo: "Sin cable",
-    ayuda: "Solo tú oyes los sonidos. Para que los oigan los demás, instala VB-CABLE desde vb-audio.com/Cable y reinicia el PC.",
+    ayuda: "Solo tú oyes los sonidos. Para que los oigan los demás, pulsa «Repetir la guía» e instala VB-CABLE; después, reinicia el PC.",
   },
   sin_microfono: {
     titulo: "Sin micrófono",

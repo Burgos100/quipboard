@@ -14,15 +14,17 @@ Botonera de sonidos (soundboard) para Windows 11. Inspirada en la categoría de 
 
 El nombre es **Quipboard**; antes fue Botonazo y Metebulla.
 
+**Publicar una versión:** `npm run instalador` firma la actualización con `~/.tauri/quipboard.key`, que no se sube ni se pierde: sin ella, las apps instaladas rechazan las versiones nuevas. Primero se crea la release y después se copia `instalador/actualizacion.json` a la raíz y se sube, porque es lo que consulta la app.
+
 Actualiza esta sección al cerrar cada fase.
 
 ## Decisiones tomadas
 
-- **Sin APO propio por ahora.** Se usa VB-CABLE, instalado por el usuario desde la web oficial. No se incluye en el instalador.
+- **Sin APO propio por ahora.** Se usa VB-CABLE. Desde la 0.6 viaja sin cambios en el instalador (`instalador.mjs` baja el paquete con su SHA-256 fijo) y la guía lo instala con `-i -h`; su web lo permite si se nombra www.vb-cable.com y que es donationware.
 - La salida va detrás de la interfaz `SalidaAOtros`. El núcleo le entrega **solo los sonidos**; capturar y mezclar el micrófono es asunto de cada salida. Así un APO puede sustituir al cable.
 - Stack: Rust (audio y atajos), Tauri 2, Svelte + Vite. Audio con el crate `wasapi`, no `cpal`.
 - Formato interno: 48 kHz, estéreo, `f32`. Modo compartido, por eventos.
-- Datos en JSON + WAV en `%LOCALAPPDATA%`. Sin base de datos, nube ni telemetría. Red solo en «Importar de Discord», limitada por la CSP.
+- Datos en JSON + WAV en `%LOCALAPPDATA%`. Sin base de datos, nube ni telemetría. Red solo cuando el usuario la pide: «Importar de Discord», limitada por la CSP, y «Buscar actualizaciones».
 - Prioridad: Discord. El chat de voz de los juegos es deseable.
 - MVP = fases 0 a 4, incluida "guardar lo último que sonó". Recorte y rueda van en la 1.0.
 

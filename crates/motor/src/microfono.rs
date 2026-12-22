@@ -11,8 +11,11 @@ use crate::{BLOQUE, Bloque, Res};
 
 /// Frames que se intentan mantener en cola (20 ms).
 const OBJETIVO: usize = 960;
-/// A partir de aquí se descarta lo más antiguo (60 ms).
-const MAXIMO: usize = 2_880;
+/// Cada corte suma 10 ms de reserva, hasta 50 ms: solo espera más quien lo necesita.
+const PASO: usize = 480;
+const OBJETIVO_MAXIMO: usize = 2_400;
+/// Frames por encima del objetivo a partir de los que se descarta lo más antiguo (40 ms).
+const MARGEN: usize = 1_920;
 const CAPACIDAD: usize = 9_600;
 /// Frames para apagar o encender la voz sin chasquido (2 ms).
 const RAMPA: usize = 96;
@@ -48,6 +51,7 @@ pub struct Microfono {
     salud: Arc<Salud>,
     slip: Slip<f32>,
     entrada: Vec<f32>,
+    objetivo: usize,
     media: f64,
     llenando: bool,
     ultimo: [f32; 2],
@@ -62,6 +66,7 @@ pub fn microfono(salud: Arc<Salud>) -> Res<(Entrada, Microfono)> {
         salud: salud.clone(),
         slip,
         entrada,
+        objetivo: OBJETIVO,
         media: OBJETIVO as f64,
         llenando: true,
         ultimo: [0.0; 2],
@@ -88,22 +93,25 @@ impl Microfono {
         let mut hay = self.cola.slots() / 2;
         let arrancando = self.llenando;
         if self.llenando {
-            if hay < OBJETIVO {
+            if hay < self.objetivo {
                 self.apagar(bloque);
                 return Ok(());
             }
             self.llenando = false;
-            self.media = OBJETIVO as f64;
+            self.media = self.objetivo as f64;
         }
-        if hay > MAXIMO {
-            self.cola.read_chunk((hay - OBJETIVO) * 2)?.commit_all();
+        if hay > self.objetivo + MARGEN {
+            self.cola.read_chunk((hay - self.objetivo) * 2)?.commit_all();
             self.salud.descartes.fetch_add(1, Relaxed);
-            hay = OBJETIVO;
-            self.media = OBJETIVO as f64;
+            hay = self.objetivo;
+            self.media = self.objetivo as f64;
         }
         let n = self.slip.input_frames_next();
         if hay < n {
             self.llenando = true;
+            // shortcut: desconectar el micrófono también cuenta como corte y la reserva no vuelve a
+            // bajar hasta reiniciar; distinguirlos si alguien nota el retraso.
+            self.objetivo = (self.objetivo + PASO).min(OBJETIVO_MAXIMO);
             self.salud.cortes.fetch_add(1, Relaxed);
             self.apagar(bloque);
             return Ok(());
@@ -122,7 +130,7 @@ impl Microfono {
 
         // Cola más llena de lo previsto -> relación menor que 1 -> se consume más.
         self.media += (hay as f64 - self.media) * 0.01;
-        let relacion = (1.0 - (self.media - OBJETIVO as f64) * 3e-6).clamp(0.998, 1.002);
+        let relacion = (1.0 - (self.media - self.objetivo as f64) * 3e-6).clamp(0.998, 1.002);
         self.slip.set_resample_ratio(relacion, false)?;
         self.salud.cola_frames.store(self.media as u32, Relaxed);
         self.salud.deriva_ppm.store(((relacion - 1.0) * 1e6) as i32, Relaxed);
@@ -186,6 +194,28 @@ mod pruebas {
         }
         assert_eq!(oido, 0.5);
         assert_eq!(salud.cortes.load(Relaxed), 1);
+    }
+
+    /// Un micrófono que entrega a tirones deja de cortarse tras los primeros avisos.
+    #[test]
+    fn la_reserva_crece_hasta_que_no_hay_cortes() {
+        let salud = Arc::new(Salud::default());
+        let (mut tx, mut mic) = microfono(salud.clone()).unwrap();
+        let mut bloque = [0.0; BLOQUE * 2];
+        let mut cortes = [0; 2];
+        for cuenta in &mut cortes {
+            for i in 0..60 * HZ / BLOQUE {
+                // La misma cantidad de voz, pero cada 40 ms en vez de cada 5.
+                if i % 8 == 0 {
+                    tx.escribir(&[0.1; BLOQUE * 16]);
+                }
+                mic.leer(&mut bloque).unwrap();
+            }
+            *cuenta = salud.cortes.load(Relaxed);
+        }
+        assert!((1..=3).contains(&cortes[0]), "{cortes:?}");
+        assert_eq!(cortes[0], cortes[1], "siguió cortándose");
+        assert_eq!(salud.descartes.load(Relaxed), 0);
     }
 
     #[test]

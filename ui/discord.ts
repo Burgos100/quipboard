@@ -66,7 +66,7 @@ export function leerLista(pegado: string): Servidor[] {
   return servidores;
 }
 
-export async function bajar(id: string): Promise<number[]> {
+export async function bajar(id: string): Promise<Uint8Array> {
   const r = await fetch(`${CDN}/soundboard-sounds/${id}`).catch(() => {
     throw "No se pudo conectar con Discord. Revisa tu internet.";
   });
@@ -74,8 +74,17 @@ export async function bajar(id: string): Promise<number[]> {
   if (!r.ok) throw `Discord no entregó el audio (error ${r.status}). Prueba más tarde.`;
   const datos = new Uint8Array(await r.arrayBuffer());
   if (datos.length > MAXIMO) throw "El audio es demasiado grande.";
-  // shortcut: viaja como lista de números, bien para 512 KB; usar el cuerpo binario de Tauri si crece.
-  return Array.from(datos);
+  return datos;
+}
+
+/** Junta los datos y el audio en un solo envío: `[largo del JSON en 4 bytes][JSON][audio]`. */
+export function empacar(datos: unknown, audio: Uint8Array): Uint8Array {
+  const json = new TextEncoder().encode(JSON.stringify(datos));
+  const todo = new Uint8Array(4 + json.length + audio.length);
+  new DataView(todo.buffer).setUint32(0, json.length, true);
+  todo.set(json, 4);
+  todo.set(audio, 4 + json.length);
+  return todo;
 }
 
 /** Guarda la imagen dentro de la biblioteca: así Quipboard no necesita internet para mostrarla. */

@@ -14,7 +14,7 @@
   import Medidor from "./Medidor.svelte";
   import Panel, { type Seccion } from "./Panel.svelte";
   import Temas from "./Temas.svelte";
-  import { ESTADOS, plano, suenaMs, type Categoria, type Estado, type Fallo, type Sonido, type Vista } from "./tipos";
+  import { ESTADOS, plano, suenaMs, type Agregado, type Categoria, type Estado, type Sonido, type Vista } from "./tipos";
 
   let vista: Vista | undefined = $state();
   let estado: Estado = $state("en_vivo");
@@ -71,16 +71,26 @@
     vista = await invoke<Vista>("abrir_biblioteca");
   }
 
-  /** Ejecuta un cambio y vuelve a leer: lo que se ve es siempre lo guardado. */
-  async function cambiar(orden: string, args: Record<string, unknown>) {
+  /** Ejecuta un cambio y aplica solo lo que cambió. Si falla, vuelve a leer todo: se ve lo guardado. */
+  async function cambiar<T>(orden: string, args: Record<string, unknown>, aplicar?: (r: T, v: Vista) => void) {
     try {
-      return await invoke(orden, args);
+      const r = await invoke<T>(orden, args);
+      if (vista) aplicar?.(r, vista);
+      return r;
     } catch (e) {
       avisar(e);
-    } finally {
       await cargar().catch(avisar);
     }
   }
+
+  /** Reemplaza el que tenga el mismo id o, si es nuevo, lo pone al final. */
+  function poner<T extends { id: string }>(lista: T[], x: T) {
+    const i = lista.findIndex((y) => y.id === x.id);
+    lista[i < 0 ? lista.length : i] = x;
+  }
+
+  const editar = (id: string, cambios: Partial<Sonido>) =>
+    cambiar<Sonido>("editar_sonido", { id, cambios }, (s, v) => poner(v.sonidos, s));
 
   function marcar(id: string, ms: number) {
     const mio = ++turno;
@@ -93,8 +103,7 @@
     importando += rutas.length;
     // De a uno, para que los botones aparezcan a medida que están listos.
     for (const ruta of rutas) {
-      const fallos = (await cambiar("importar", { rutas: [ruta], categoria })) as Fallo[] | undefined;
-      for (const f of fallos ?? []) avisar(`${f.archivo}: ${f.motivo}`);
+      await cambiar<Sonido>("importar", { ruta, categoria }, (s, v) => poner(v.sonidos, s));
       importando--;
     }
   }
@@ -112,12 +121,19 @@
     e.preventDefault();
     const { id, nombre } = categoriaAbierta!;
     categoriaAbierta = undefined;
-    if (id) await cambiar("renombrar_categoria", { id, nombre });
+    const aplicar = (c: Categoria, v: Vista) => poner(v.categorias, c);
+    if (id) await cambiar("renombrar_categoria", { id, nombre }, aplicar);
     else {
-      const nueva = await cambiar("crear_categoria", { nombre });
+      const nueva = await cambiar("crear_categoria", { nombre }, aplicar);
       await tick();
-      document.querySelector(`[data-seccion="${nueva}"]`)?.scrollIntoView();
+      document.querySelector(`[data-seccion="${nueva?.id}"]`)?.scrollIntoView();
     }
+  }
+
+  function agregado({ sonido, categoria }: Agregado) {
+    if (!vista) return;
+    if (categoria) poner(vista.categorias, categoria);
+    poner(vista.sonidos, sonido);
   }
 
   function volumen(guardar: boolean) {
@@ -131,12 +147,12 @@
     else cambiar("activar_captura", { activa });
   }
 
-  async function mostrarGuardado(id: string) {
+  async function mostrarGuardado(s: Sonido) {
     busqueda = "";
-    await cargar();
+    if (vista) poner(vista.sonidos, s);
     await tick();
-    document.querySelector(`[data-sonido="${id}"]`)?.scrollIntoView({ block: "center" });
-    mensaje = `Guardado: «${vista?.sonidos.find((s) => s.id === id)?.nombre}»`;
+    document.querySelector(`[data-sonido="${s.id}"]`)?.scrollIntoView({ block: "center" });
+    mensaje = `Guardado: «${s.nombre}»`;
     setTimeout(() => (mensaje = ""), 4000);
   }
 
@@ -160,9 +176,9 @@
   invoke<Estado>("estado").then((e) => (estado = e));
   listen<{ id: string; ms: number }>("suena", (e) => marcar(e.payload.id, e.payload.ms));
   listen("corte", () => (sonando = {}));
-  listen("cambio", () => cargar().catch(avisar));
+  listen<Pick<Vista, "ajustes" | "ocupados">>("cambio", (e) => vista && Object.assign(vista, e.payload));
   listen<string>("aviso", (e) => avisar(e.payload));
-  listen<string>("guardado", (e) => mostrarGuardado(e.payload).catch(avisar));
+  listen<Sonido>("guardado", (e) => mostrarGuardado(e.payload).catch(avisar));
   listen<boolean>("visible", (e) => (visible = e.payload));
   setInterval(async () => {
     if (!visible) return;
@@ -253,7 +269,7 @@
                       aria-label="Escuchar {s.nombre}" title="Escuchar solo tú"><Icono nombre="altavoz" /></button>
                     <button aria-pressed={s.favorito} aria-label="{s.nombre} en favoritos"
                       title={s.favorito ? "Quitar de favoritos" : "Agregar a favoritos"}
-                      onclick={() => cambiar("editar_sonido", { id: s.id, cambios: { ...s, favorito: !s.favorito } })}>
+                      onclick={() => editar(s.id, { ...s, favorito: !s.favorito })}>
                       <Icono nombre="estrella" lleno={s.favorito} />
                     </button>
                     <button onclick={() => (editando = s)} aria-label="Editar {s.nombre}" title="Editar">
@@ -322,18 +338,18 @@
     sonido={editando}
     categorias={vista?.categorias ?? []}
     ocupados={vista?.ocupados ?? []}
-    alGuardar={(cambios) => cambiar("editar_sonido", { id: cerrarEditor(), cambios })}
+    alGuardar={(cambios) => editar(cerrarEditor(), cambios)}
     alEliminar={() => {
       const id = cerrarEditor();
       delete sonando[id];
-      cambiar("eliminar_sonido", { id });
+      cambiar("eliminar_sonido", { id }, (_, v) => (v.sonidos = v.sonidos.filter((s) => s.id !== id)));
     }}
     alCerrar={() => (editando = undefined)}
   />
 {/if}
 
 {#if verDiscord && vista}
-  <Discord sonidos={vista.sonidos} alAgregar={cargar} alCerrar={() => (verDiscord = false)} />
+  <Discord sonidos={vista.sonidos} alAgregar={agregado} alCerrar={() => (verDiscord = false)} />
 {/if}
 
 {#if verAjustes && vista}
@@ -362,7 +378,10 @@
           <button type="button" class="plano aparte" onclick={() => {
             const { id } = c;
             categoriaAbierta = undefined;
-            cambiar("eliminar_categoria", { id });
+            cambiar("eliminar_categoria", { id }, (_, v) => {
+              v.categorias = v.categorias.filter((x) => x.id !== id);
+              for (const s of v.sonidos) if (s.categoria === id) s.categoria = null;
+            });
           }}>Eliminar</button>
         {/if}
         <button type="button" class="plano" onclick={() => (categoriaAbierta = undefined)}>Cancelar</button>

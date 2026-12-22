@@ -21,13 +21,14 @@ Botonera de sonidos para Windows 11. El nombre junta *quip* (ocurrencia) y *clip
 - Favoritos, categorías, buscador, emojis y ocho colores.
 - Nueve temas: Grafito, Medianoche, Cyberpunk, Neón, Atardecer, Terminal, Consola portátil, Noventas y Cómic.
 - Si desconectas el micrófono o los audífonos, se recupera sola.
-- Sin cuentas, sin nube y sin telemetría: todo queda en tu PC. Solo se conecta a internet en la pantalla «Importar de Discord», para bajar los audios que pidas y las imágenes de la lista.
+- Sin cuentas, sin nube y sin telemetría: todo queda en tu PC. Solo se conecta a internet cuando tú lo pides: en «Importar de Discord», para bajar los audios que elijas y las imágenes de la lista, y al pulsar «Buscar actualizaciones», que consulta este repositorio.
+- Se actualiza desde Ajustes. Cada versión va firmada y Quipboard rechaza las que no lo estén.
 
 ![Ocho de los temas: cambian los colores, la letra y la forma de los botones](docs/temas.png)
 
 ## Cómo usarla
 
-Hace falta [VB-CABLE](https://vb-audio.com/Cable/), una app gratuita (donationware) de VB-Audio; si te sirve, considera donarles. Al abrir Quipboard por primera vez, una guía te lleva a instalarlo y comprueba tu micrófono, tus audífonos y lo que oyen los demás.
+Quipboard usa [VB-CABLE](https://www.vb-cable.com), una app de VB-Audio. Es donationware: todas las contribuciones son bienvenidas. Viene en el instalador, sin cambios. Al abrir Quipboard por primera vez, una guía lo instala con un botón (Windows pide permiso y hay que reiniciar) y comprueba tu micrófono, tus audífonos y lo que oyen los demás.
 
 **[Descarga el instalador](https://github.com/Burgos100/quipboard/releases)** (Windows 11 de 64 bits). No está firmado: si Windows muestra un aviso, elige «Más información» y «Ejecutar de todas formas».
 
@@ -38,7 +39,7 @@ npm install
 npm run instalador
 ```
 
-Queda en `target\release\bundle\nsis`. Se instala solo para tu usuario y no pide administrador. Al desinstalar se conservan tus sonidos, salvo que marques borrarlos.
+Queda en `instalador`. La primera vez descarga VB-CABLE de la web de VB-Audio y comprueba que sea el paquete revisado. Se instala solo para tu usuario y no pide administrador. Al desinstalar se conservan tus sonidos, salvo que marques borrarlos.
 
 Para probarla sin instalar: `npm run tauri dev`.
 
@@ -46,7 +47,7 @@ Para probarla sin instalar: `npm run tauri dev`.
 
 Si un juego corre como administrador, la rueda solo funciona abriendo también Quipboard como administrador; así, eso sí, no podrás soltar archivos en la ventana. En pantalla completa exclusiva puede no verse: usa «ventana sin bordes».
 
-Si tus amigos te oyen a ti pero no a los sonidos, desactiva la supresión de ruido de Discord.
+Si tus amigos no oyen los sonidos o los oyen mal, apaga en los ajustes de voz de Discord la supresión de ruido, la cancelación de eco y el control automático de ganancia: están hechos para voces. Sin ellos también se oirá más el ruido de tu pieza.
 
 ## Importar de Discord
 

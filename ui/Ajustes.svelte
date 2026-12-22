@@ -26,6 +26,27 @@
     invoke("atajos_generales", { cortar, guardar, rueda, ...cambio }).catch(alFallar);
   }
 
+  /** Texto de la fila de actualizaciones; `version` está cuando hay una nueva. */
+  let actualizacion: { texto: string; version?: string; ocupada?: boolean } = $state({ texto: "" });
+
+  async function buscar() {
+    actualizacion = { texto: "Buscando…", ocupada: true };
+    try {
+      const version = (await invoke<string | null>("buscar_version")) ?? undefined;
+      actualizacion = version
+        ? { version, texto: `Hay una versión nueva: ${version}. Quipboard se cerrará y se volverá a abrir; mientras tanto, no te oirán.` }
+        : { texto: "Ya tienes la última versión." };
+    } catch (e) {
+      actualizacion = { texto: String(e) };
+    }
+  }
+
+  async function actualizar() {
+    const { version } = actualizacion;
+    actualizacion = { version, texto: `Descargando la ${version}…`, ocupada: true };
+    await invoke("actualizar").catch((e) => (actualizacion = { version, texto: String(e) }));
+  }
+
   const ocupado = (a: string | null) => !!a && ocupados.includes(a);
 </script>
 
@@ -55,6 +76,12 @@
       }} />
       Recordar los últimos 10 segundos de lo que suena en el PC
     </label>
+    <div class="version">
+      <button class="plano" disabled={actualizacion.ocupada} onclick={actualizacion.version ? actualizar : buscar}>
+        {actualizacion.version ? "Actualizar ahora" : "Buscar actualizaciones"}
+      </button>
+      <p class="nota" role="status">{actualizacion.texto}</p>
+    </div>
     <p class="nota">
       Quipboard usa VB-CABLE, una app gratuita (donationware) de VB-Audio: www.vb-cable.com
     </p>
@@ -67,3 +94,11 @@
     </div>
   </div>
 </dialog>
+
+<style>
+  .version { display: flex; gap: 12px; align-items: center; }
+
+  .version button { flex: none; }
+
+  .version p { margin: 0; }
+</style>
