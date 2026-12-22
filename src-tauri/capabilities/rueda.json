@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "rueda",
+  "description": "La rueda solo recibe avisos.",
+  "windows": ["rueda"],
+  "permissions": ["core:event:default"]
+}

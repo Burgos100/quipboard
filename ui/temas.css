@@ -242,3 +242,8 @@
   --luz: currentColor;
   --pico: #d9142b;
 }
+
+/* La rueda flota sobre otras ventanas: alrededor no se pinta nada. */
+:root.flotante { font-size: 14px; background: none; }
+:root.flotante[data-tema="portatil"] { font-size: 18px; }
+:root.flotante body::after { display: none; }

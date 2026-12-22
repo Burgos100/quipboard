@@ -65,7 +65,7 @@
     return `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
   }
 
-  const avisar = (e: unknown) => avisos.push(String(e));
+  const avisar = (e: unknown) => avisos.includes(String(e)) || avisos.push(String(e));
 
   async function cargar() {
     vista = await invoke<Vista>("abrir_biblioteca");

@@ -29,7 +29,7 @@ Botonera de sonidos para Windows 11. Plan redactado el 21-12-2026.
 | Primer arranque guiado con VB-CABLE | x | | |
 | **Guardar lo último que sonó (10 s)** | x | | |
 | Recorte con forma de onda | | x | |
-| Rueda de sonidos | | x | |
+| Rueda de sonidos (hecha; falta probarla en juegos) | | x | |
 | Instalador público firmado | | x | |
 | Pulsar por ti la tecla de "pulsar para hablar" | | | por decidir (sección 16) |
 | Audios Opus en contenedor OGG | x | | |
@@ -142,6 +142,8 @@ El recorte **no destruye** el audio: solo guarda inicio y fin. "Escuchar" suena 
            Risa        Aplauso         soltar en el centro = nada
                   Gol
 ```
+
+Hecha en `src-tauri/src/rueda.rs` y `ui/Rueda.svelte`: los primeros ocho favoritos, sin `hueco_rueda`. La ventana existe solo si tiene tecla asignada, y el ratón se escucha solo mientras está abierta.
 
 Ventana transparente, siempre encima y sin robar el foco. Ocho huecos. Límites en juegos: sección 8.
 
@@ -450,6 +452,7 @@ La forma de onda se dibuja en un `canvas` con picos calculados en Rust. No hace 
 ### Situaciones
 
 - **Juego como administrador.** Quipboard arranca sin privilegios. Si detecta el problema, ofrece "Reiniciar como administrador" y no lo hace por defecto: Soundpad advierte que esto arregla los atajos, pero puede romper arrastrar y soltar. [V: [FAQ](https://www.leppsoft.com/soundpad/en/help/faq)]
+- **Lo visto el 22-12-2026.** [V] Con un juego de administrador delante, Windows descarta el teclado y el ratón simulados por un proceso normal. La rueda reconoce el caso porque la tecla «se suelta» en menos de 15 ms, y avisa; no consulta al juego.
 - **Pantalla completa exclusiva.** Los atajos deberían funcionar, pero la rueda puede no verse encima. [S] Se recomienda "ventana sin bordes".
 - **La rueda y el mouse.** El mouse se lee con Raw Input en segundo plano (`RIDEV_INPUTSINK`), que permite recibirlo sin tener el foco. [V: [Microsoft](https://learn.microsoft.com/en-us/windows/win32/api/winuser/ns-winuser-rawinputdevice)] El juego también lo recibe, así que **la cámara se moverá mientras eliges**. [S] Alternativa: elegir hueco con las teclas 1 a 8.
 - **Anti-cheat.** El diseño evita lo que suele vigilarse: no inyecta, no lee memoria de otros procesos, no dibuja dentro del juego y no simula teclas. Aun así, **no se encontró una declaración oficial** de Valve o Riot que autorice botoneras o cables virtuales. No se debe prometer que sea seguro en todos los juegos.

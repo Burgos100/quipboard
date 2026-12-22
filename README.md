@@ -14,6 +14,7 @@ Botonera de sonidos para Windows 11. El nombre junta *quip* (ocurrencia) y *clip
 - Volumen separado para ti y para los demás.
 - Empareja el volumen de todos los sonidos y evita los picos que revientan oídos.
 - Atajos de teclado globales, uno por sonido, que eliges tú. Avisa si otro programa ya usa esa combinación.
+- Rueda de sonidos: mantén una tecla, mueve el ratón hacia uno de tus ocho primeros favoritos y suelta. Se activa en Ajustes.
 - Guarda como botón los últimos 10 segundos de lo que sonó en el PC. Viene apagado, vive en memoria y nada llega al disco hasta que lo pides.
 - Medidor de tu micrófono.
 - Favoritos, categorías, buscador, emojis y ocho colores.
@@ -41,6 +42,8 @@ Queda en `target\release\bundle\nsis`. Se instala solo para tu usuario y no pide
 Para probarla sin instalar: `npm run tauri dev`.
 
 **Mientras uses CABLE Output, Quipboard debe estar abierta**: tu voz pasa por ella. Al dejar de usarla, vuelve a elegir tu micrófono de siempre.
+
+Si un juego corre como administrador, la rueda solo funciona abriendo también Quipboard como administrador; así, eso sí, no podrás soltar archivos en la ventana. En pantalla completa exclusiva puede no verse: usa «ventana sin bordes».
 
 Si tus amigos te oyen a ti pero no a los sonidos, desactiva la supresión de ruido de Discord.
 

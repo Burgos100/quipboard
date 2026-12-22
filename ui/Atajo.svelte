@@ -12,7 +12,7 @@
 
   interface Props {
     etiqueta: string;
-    /** De quién es: el id de un sonido, `cortar` o `guardar`. */
+    /** De quién es: el id de un sonido, `cortar`, `guardar` o `rueda`. */
     clave: string;
     atajo: string | null;
     ocupado: boolean;

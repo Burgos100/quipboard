@@ -1,13 +1,15 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod biblioteca;
+mod rueda;
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use biblioteca::{
-    Ajustes, Biblioteca, Cambios, Categoria, DeDiscord, Preparado, Repetir, Res, Sonido, decodificar, leer_wav,
+    Ajustes, Atajo, Biblioteca, Cambios, Categoria, DeDiscord, Preparado, Repetir, Res, Sonido, decodificar, leer_wav,
     preparar,
 };
 use motor::captura::Captura;
@@ -29,6 +31,9 @@ use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 /// Memoria máxima para sonidos ya leídos.
 const CACHE: usize = 64 * 1024 * 1024;
 
+/// Nadie suelta una tecla tan rápido: Windows está ocultando el teclado.
+const IMPOSIBLE: Duration = Duration::from_millis(15);
+
 struct Quipboard {
     motor: Mutex<Motor>,
     biblioteca: Mutex<Biblioteca>,
@@ -39,6 +44,8 @@ struct Quipboard {
     ocupados: Mutex<Vec<String>>,
     /// Un registro de atajos a la vez. El hilo de la ventana nunca debe esperarlo: registrar lo usa.
     registro: Mutex<()>,
+    /// Teclas de atajo que siguen apretadas, y desde cuándo.
+    pulsadas: Mutex<HashMap<u32, Instant>>,
     /// Lo grabado en la prueba de la guía, para poder escucharlo.
     grabacion: Mutex<Option<Arc<Audio>>>,
 }
@@ -362,6 +369,10 @@ fn ocultar(ventana: tauri::WebviewWindow, app: State<Quipboard>) -> Res<()> {
 fn registrar_atajos(app: &AppHandle) {
     let q = app.state::<Quipboard>();
     let _uno = tomar(&q.registro);
+    let con_rueda = tomar(&q.biblioteca).ajustes.atajo_rueda.is_some();
+    if let Err(e) = rueda::preparar(app, con_rueda) {
+        let _ = app.emit("aviso", format!("No se pudo preparar la rueda: {e}"));
+    }
     let atajos = tomar(&q.biblioteca).atajos();
     let teclas = app.global_shortcut();
     let _ = teclas.unregister_all();
@@ -379,6 +390,8 @@ fn grabar_atajo(app: AppHandle, activo: bool) {
         let q = app.state::<Quipboard>();
         let _uno = tomar(&q.registro);
         let _ = app.global_shortcut().unregister_all();
+        // Sin registro no llega el aviso de que se soltaron.
+        tomar(&q.pulsadas).clear();
     } else {
         registrar_atajos(&app);
     }
@@ -406,32 +419,63 @@ fn atajos_generales(
     app: AppHandle,
     cortar: Option<String>,
     guardar: Option<String>,
+    rueda: Option<String>,
 ) -> Res<()> {
     {
         let q = app.state::<Quipboard>();
         let mut b = tomar(&q.biblioteca);
         b.ajustes.atajo_cortar = cortar;
         b.ajustes.atajo_guardar = guardar;
+        b.ajustes.atajo_rueda = rueda;
         b.guardar_ajustes()?;
     }
     registrar_atajos(&app);
     Ok(())
 }
 
-fn al_pulsar(app: &AppHandle, tecla: Shortcut) {
+fn atajo_de(app: &AppHandle, tecla: Shortcut) -> Option<Atajo> {
     let atajos = tomar(&app.state::<Quipboard>().biblioteca).atajos();
-    let Some(a) = atajos.into_iter().find(|a| a.atajo.parse().is_ok_and(|t: Shortcut| t == tecla)) else { return };
+    atajos.into_iter().find(|a| a.atajo.parse().is_ok_and(|t: Shortcut| t == tecla))
+}
+
+/// Con un programa de administrador delante, Windows no deja saber si la tecla sigue apretada. Los
+/// demás atajos no lo necesitan.
+fn explicar_bloqueo(app: &AppHandle, tecla: Shortcut) {
+    if atajo_de(app, tecla).is_some_and(|a| a.clave == "rueda") {
+        let _ = app.emit(
+            "aviso",
+            "La rueda no pudo abrirse sobre un juego o programa abierto como administrador. Para usarla ahí, \
+             sal de Quipboard desde su icono junto al reloj y ábrela con clic derecho, «Ejecutar como administrador».",
+        );
+    }
+}
+
+fn al_pulsar(app: &AppHandle, tecla: Shortcut) {
+    let Some(a) = atajo_de(app, tecla) else { return };
     let r = match a.clave.as_str() {
         "cortar" => {
             cortar(app);
             Ok(())
         }
         "guardar" => guardar_lo_ultimo(app),
+        "rueda" => usar_rueda(app, tecla.id()),
         id => id.parse().map_err(|_| String::new()).and_then(|id| reproducir(app, id)),
     };
     if let Err(e) = r {
         let _ = app.emit("aviso", e);
     }
+}
+
+fn usar_rueda(app: &AppHandle, tecla: u32) -> Res<()> {
+    let q = app.state::<Quipboard>();
+    let huecos = rueda::huecos(&tomar(&q.biblioteca));
+    let elegido = rueda::elegir(app, || tomar(&q.pulsadas).contains_key(&tecla))?;
+    elegido.and_then(|i| huecos.get(i)).map_or(Ok(()), |h| reproducir(app, h.id))
+}
+
+#[tauri::command(async)]
+fn huecos_rueda(app: State<Quipboard>) -> Vec<rueda::Hueco> {
+    rueda::huecos(&tomar(&app.biblioteca))
 }
 
 // ---------- Guardar lo último que sonó ----------
@@ -665,7 +709,16 @@ fn main() {
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, tecla, e| {
-                    if e.state() == ShortcutState::Pressed {
+                    // Se anota aquí, en orden: un toque corto se suelta antes de que arranque su hilo.
+                    let q = app.state::<Quipboard>();
+                    if e.state() == ShortcutState::Released {
+                        let desde = tomar(&q.pulsadas).remove(&tecla.id());
+                        if desde.is_some_and(|d| d.elapsed() < IMPOSIBLE) {
+                            let (app, tecla) = (app.clone(), *tecla);
+                            std::thread::spawn(move || explicar_bloqueo(&app, tecla));
+                        }
+                    } else {
+                        tomar(&q.pulsadas).insert(tecla.id(), Instant::now());
                         // Leer el sonido del disco no debe frenar la ventana.
                         let (app, tecla) = (app.clone(), *tecla);
                         std::thread::spawn(move || al_pulsar(&app, tecla));
@@ -689,6 +742,7 @@ fn main() {
                 captura: Mutex::default(),
                 ocupados: Mutex::default(),
                 registro: Mutex::default(),
+                pulsadas: Mutex::default(),
                 grabacion: Mutex::default(),
             });
             // Se crea aquí y no en la configuración para poder pegar la lista de Discord sin otro permiso.
@@ -731,6 +785,7 @@ fn main() {
             grabar_atajo,
             probar_atajo,
             atajos_generales,
+            huecos_rueda,
             activar_captura,
             guardar_ultimo,
             estado_cable,

@@ -125,6 +125,7 @@ pub struct Ajustes {
     pub captura: bool,
     pub atajo_cortar: Option<String>,
     pub atajo_guardar: Option<String>,
+    pub atajo_rueda: Option<String>,
     /// Paso pendiente de la guía de primer arranque; al terminar pasa del último.
     pub guia: u8,
 }
@@ -140,12 +141,13 @@ impl Default for Ajustes {
             captura: false,
             atajo_cortar: None,
             atajo_guardar: None,
+            atajo_rueda: None,
             guia: 0,
         }
     }
 }
 
-/// Un atajo asignado: `clave` es el id del sonido, `cortar` o `guardar`.
+/// Un atajo asignado: `clave` es el id del sonido, `cortar`, `guardar` o `rueda`.
 pub struct Atajo {
     pub clave: String,
     pub nombre: String,
@@ -303,6 +305,7 @@ impl Biblioteca {
         let generales = [
             ("cortar", "Cortar todo", &a.atajo_cortar),
             ("guardar", "Guardar lo último", &a.atajo_guardar),
+            ("rueda", "Rueda de sonidos", &a.atajo_rueda),
         ];
         generales
             .into_iter()

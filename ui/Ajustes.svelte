@@ -21,8 +21,9 @@
 
   $effect(() => dialogo.showModal());
 
-  function atajos(cortar: string | null, guardar: string | null) {
-    invoke("atajos_generales", { cortar, guardar }).catch(alFallar);
+  function atajos(cambio: { cortar?: string | null; guardar?: string | null; rueda?: string | null }) {
+    const { atajo_cortar: cortar, atajo_guardar: guardar, atajo_rueda: rueda } = ajustes;
+    invoke("atajos_generales", { cortar, guardar, rueda, ...cambio }).catch(alFallar);
   }
 
   const ocupado = (a: string | null) => !!a && ocupados.includes(a);
@@ -36,11 +37,16 @@
     <Selector tipo="auriculares" {ajustes} {alFallar} />
     <div class="par">
       <Atajo etiqueta="Atajo para cortar todo" clave="cortar" atajo={ajustes.atajo_cortar}
-        ocupado={ocupado(ajustes.atajo_cortar)} alCambiar={(a) => atajos(a, ajustes.atajo_guardar)} />
+        ocupado={ocupado(ajustes.atajo_cortar)} alCambiar={(cortar) => atajos({ cortar })} />
       <Atajo etiqueta="Atajo para guardar lo último" clave="guardar" atajo={ajustes.atajo_guardar}
-        ocupado={ocupado(ajustes.atajo_guardar)} alCambiar={(a) => atajos(ajustes.atajo_cortar, a)} />
+        ocupado={ocupado(ajustes.atajo_guardar)} alCambiar={(guardar) => atajos({ guardar })} />
     </div>
     <p class="nota">El atajo de cada sonido se elige al editarlo.</p>
+    <Atajo etiqueta="Tecla de la rueda de sonidos" clave="rueda" atajo={ajustes.atajo_rueda}
+      ocupado={ocupado(ajustes.atajo_rueda)} alCambiar={(rueda) => atajos({ rueda })} />
+    <p class="nota">
+      Mantenla, mueve el ratón hacia un sonido y suelta. Salen tus primeros ocho favoritos.
+    </p>
     <label>
       <input type="checkbox" checked={ajustes.captura} onclick={(e) => {
         // La casilla cambia cuando el cambio es real; activar pide antes una confirmación.
