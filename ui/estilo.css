@@ -1,13 +1,17 @@
-/* La carcasa es callada; los botones de goma se llevan toda la atención. */
+/* Gris de sala de voz; el amarillo es lo único encendido. */
 :root {
-  --carcasa: #34302c;
-  --hueco: #26231f;
-  --borde: #4b453f;
-  --texto: #f5eee2;
-  --apagado: #c0b5a6;
+  --carcasa: #2b2d31;
+  --hueco: #1e1f22;
+  --ficha: #383a40;
+  --ficha-viva: #44474e;
+  --borde: #43464d;
+  --contorno: #7f838c;
+  --texto: #f2f3f5;
+  --apagado: #b5bac1;
+  --fallo: #f0a893;
   /* Reservado para lo que está sonando y para «en vivo». */
   --luz: #ffd02e;
-  --tinta: #1d1a17;
+  --tinta: #1a1b1e;
   --condensada: "Barlow Condensed", "Arial Narrow", sans-serif;
   color-scheme: dark;
   font: 400 15px/1.45 "Barlow", "Segoe UI", sans-serif;
@@ -76,7 +80,7 @@ input[type="text"], input[type="search"], select {
   width: 100%;
   padding: 8px 10px;
   background: var(--hueco);
-  border: 1px solid #7d7468;
+  border: 1px solid var(--contorno);
   border-radius: 6px;
 }
 
@@ -93,7 +97,7 @@ input[type="range"] {
 input[type="range"]::-webkit-slider-runnable-track {
   height: 8px;
   background: var(--hueco);
-  border: 1px solid #7d7468;
+  border: 1px solid var(--contorno);
   border-radius: 4px;
 }
 
@@ -137,11 +141,11 @@ dialog {
   padding: 24px;
   color: var(--texto);
   background: var(--carcasa);
-  border: 1px solid #7d7468;
+  border: 1px solid var(--contorno);
   border-radius: 10px;
 }
 
-dialog::backdrop { background: #100e0cb3; }
+dialog::backdrop { background: #000a; }
 
 dialog form, dialog .contenido {
   display: grid;
@@ -170,3 +174,10 @@ dialog form, dialog .contenido {
 .acciones .aparte { margin-right: auto; }
 
 .nota { color: var(--apagado); }
+
+/* Los sonidos, en la botonera y en la pantalla de Discord. */
+.rejilla {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 8px;
+}

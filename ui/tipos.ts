@@ -25,12 +25,18 @@ export interface Sonido {
   normalizar: boolean;
   al_repetir: Repetir;
   atajo: string | null;
+  /** Un emoji, o una imagen como `data:`. */
+  emoji: string | null;
+  favorito: boolean;
+  /** Su número en Discord, si vino de ahí. */
+  discord: string | null;
   perdido: boolean;
 }
 
 export interface Categoria {
   id: string;
   nombre: string;
+  icono: string | null;
 }
 
 export interface Ajustes {
@@ -53,6 +59,9 @@ export interface Vista {
   /** Atajos asignados que otro programa tiene tomados. */
   ocupados: string[];
 }
+
+/** Para buscar sin que importen tildes ni mayúsculas. */
+export const plano = (t: string) => t.normalize("NFKD").replace(/\p{M}/gu, "").trim().toLowerCase();
 
 export interface Dispositivo {
   id: string;

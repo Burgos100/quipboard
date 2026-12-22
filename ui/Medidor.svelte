@@ -20,7 +20,7 @@
     height: 10px;
     overflow: hidden;
     background: var(--hueco);
-    border: 1px solid #7d7468;
+    border: 1px solid var(--contorno);
     border-radius: 5px;
   }
 

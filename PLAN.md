@@ -32,7 +32,8 @@ Botonera de sonidos para Windows 11. Plan redactado el 21-12-2026.
 | Rueda de sonidos | | x | |
 | Instalador público firmado | | x | |
 | Pulsar por ti la tecla de "pulsar para hablar" | | | por decidir (sección 16) |
-| Audios Opus, incluidas las notas de voz de WhatsApp | | | x |
+| Audios Opus en contenedor OGG | x | | |
+| Importar los sonidos de tus servidores de Discord | x | | |
 | APO propio, sin cable de terceros | | | x (sección 17) |
 
 ### Queda fuera
@@ -87,6 +88,8 @@ Base de estos pasos:
 - La supresión de ruido y la cancelación de eco pueden borrar los sonidos. Soundpad recomienda desactivarlas. [V: [FAQ de Soundpad](https://www.leppsoft.com/soundpad/en/help/faq)] Los nombres exactos de los menús de Discord no se pudieron comprobar (su web bloqueó la consulta): se revisan al escribir el paso 6.
 
 ### 3.2 Pantalla principal
+
+**Cambió el 21-12-2026, a pedido del usuario:** ahora se organiza como el panel de sonidos de Discord, con marca e iconos propios. Buscador arriba, columna de iconos a la izquierda, secciones plegables (Favoritos, una por categoría y «Sin categoría»), fichas bajas con emoji y, al pasar el ratón, escuchar solo tú, favorito y editar. El dibujo de abajo es el diseño anterior.
 
 ```
 ┌────────────────────────────────────────────────────────────────────┐
@@ -149,7 +152,9 @@ Ventana transparente, siempre encima y sin robar el foco. Ocho huecos. Límites 
 
 ### 3.6 Dirección visual
 
-**Idea: una caja de ritmos de escritorio.** Botones gruesos que se hunden al pulsarlos.
+**Reemplazada por el panel de la sección 3.2:** grises fríos y fichas planas. Siguen el amarillo reservado para lo que suena, los ocho colores (en la inicial de los sonidos sin emoji) y la letra Barlow.
+
+**Idea original: una caja de ritmos de escritorio.** Botones gruesos que se hunden al pulsarlos.
 
 - **Fondo:** grafito cálido, casi negro (`#171513`), sin degradados azul-violeta.
 - **Botones:** color sólido elegido por el usuario en una paleta cerrada de ocho tonos (mostaza, teja, musgo, petróleo, ciruela, arena, coral, hielo).
@@ -358,7 +363,7 @@ Versiones estables y fechas consultadas el 21-12-2026 en crates.io y npm. Todas 
 - **`hound`** lleva tres años sin publicar. WAV es un formato estable y el crate se usa mucho (unos 8 millones de descargas recientes), así que se acepta.
 - **`wasapi` y no `cpal`** ([0.18.2](https://crates.io/crates/cpal), también activo): `wasapi` da directamente loopback por proceso, avisos de dispositivos y conversión automática. [V: [README](https://github.com/HEnquist/wasapi-rs)] La app es solo para Windows, así que lo multiplataforma no aporta.
 - **`windows`** debe coincidir con la versión que use `wasapi` por dentro. Comprobado: `wasapi` 0.28.0 usa **0.62.2**, así que se fija esa y no la 0.101.0 de la tabla.
-- **Formatos:** WAV, MP3, FLAC, OGG Vorbis y M4A (AAC-LC). MP3, AAC y MP4 hay que activarlos en `symphonia`. **Opus no está soportado.** [V: [README de Symphonia](https://github.com/pdeljanov/Symphonia)] Para después existe [symphonia-adapter-libopus](https://crates.io/crates/symphonia-adapter-libopus) 0.3.0, compatible con `symphonia-core` 0.6.
+- **Formatos:** WAV, MP3, FLAC, OGG Vorbis y M4A (AAC-LC). MP3, AAC y MP4 hay que activarlos en `symphonia`. **Symphonia no decodifica Opus**; lo hace `unsafe-libopus` 0.2, libopus traducido a Rust, que no necesita CMake. [V: [README de Symphonia](https://github.com/pdeljanov/Symphonia)] Para después existe [symphonia-adapter-libopus](https://crates.io/crates/symphonia-adapter-libopus) 0.3.0, compatible con `symphonia-core` 0.6.
 - **MPL-2.0** (Symphonia) permite usarlo en una app cerrada; obliga a ofrecer el código de los archivos de Symphonia que se modifiquen. Se usa sin modificar. [S: lectura propia de la licencia]
 
 ### Interfaz
@@ -488,7 +493,7 @@ Paquete actual: Driver Pack 46, de noviembre de 2026, para Windows XP a 11, incl
 2. Mientras está activa, hay un indicador visible en la ventana y en la bandeja.
 3. Los 10 s viven solo en RAM y se pierden al pausar o salir. Solo tu tecla guarda algo.
 4. Pausa rápida desde la bandeja, pensada para llamadas de trabajo.
-5. Sin red: la app no envía audio, uso ni errores. El registro no contiene audio ni nombres de sonidos.
+5. Red: solo en «Importar de Discord», y solo con `cdn.discordapp.com` (lo impone la CSP de la ventana). La app no envía audio, uso ni errores. El registro no contiene audio ni nombres de sonidos.
 
 **Marca.** "Soundpad" es de otra empresa: no se usa en el nombre, el icono ni la publicidad. Falta buscar "Quipboard" en el registro de marcas.
 
@@ -701,7 +706,7 @@ Comprobado en este PC el 21-12-2026:
 
 **Sin prisa**
 7. ¿Quieres que la app mantenga por ti la tecla de pulsar para hablar? Es cómodo, pero simula teclado y puede ser delicado con anti-cheat.
-8. ¿Necesitas notas de voz de WhatsApp (Opus)? Añade una dependencia en C.
+8. ~~Opus.~~ Hecho en Rust, sin C. Las notas de voz de WhatsApp deberían servir, pero no se han probado. [S]
 9. ~~Nombre.~~ **Quipboard**, de *quip* (ocurrencia) y *clipboard* (portapapeles). Una búsqueda web y en GitHub no encontró otra app con ese nombre (sí un repositorio personal sin actividad); falta mirar el registro de marcas.
 
 ---
@@ -746,6 +751,12 @@ Comprobado en este PC el 21-12-2026:
 **Alternativa que conviene comparar en C:** un controlador de audio virtual propio, es decir, tu propio "cable". Encaja mejor con el modelo de Windows porque el dispositivo sería tuyo, pero implica código en el núcleo y también firma. El usuario seguiría eligiendo un micrófono, ahora llamado "Quipboard".
 
 ---
+
+### Discord: lo comprobado el 21-12-2026
+
+- [V] Con una cuenta normal, sin Nitro y sin entrar a un canal de voz, el cliente puede pedir los sonidos de todos los servidores a la vez (respondieron 98 de 98).
+- [V] Los audios se bajan sin sesión de `cdn.discordapp.com/soundboard-sounds/{número}`, y ese servidor permite la descarga desde la ventana de la app. De 15 revisados, 7 eran Opus.
+- La lista la copia un plugin de Vencord en un repositorio aparte (GPL-3.0). Quipboard nunca recibe la sesión de Discord.
 
 ## 18. Siguiente paso
 

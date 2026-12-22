@@ -6,7 +6,10 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
-use biblioteca::{Ajustes, Biblioteca, Cambios, Categoria, Preparado, Repetir, Res, Sonido, leer_wav, preparar};
+use biblioteca::{
+    Ajustes, Biblioteca, Cambios, Categoria, DeDiscord, Preparado, Repetir, Res, Sonido, decodificar, leer_wav,
+    preparar,
+};
 use motor::captura::Captura;
 use motor::importar::db_a_lineal;
 use motor::mezclador::Sonido as Audio;
@@ -190,6 +193,38 @@ fn cargar(cache: &mut Vec<Arc<Audio>>, s: &Sonido, ruta: &Path) -> Res<Arc<Audio
         total -= cache.remove(0).muestras.len() * 2;
     }
     Ok(audio)
+}
+
+/// Vista previa: solo en tus audífonos. Una nueva reemplaza a la anterior.
+fn oir(app: &Quipboard, muestras: Vec<i16>, ganancia: f32) {
+    let mut motor = tomar(&app.motor);
+    motor.detener(0);
+    motor.sonar_para_mi(&Arc::new(Audio { id: 0, muestras, ganancia }));
+}
+
+#[tauri::command(async)]
+fn oir_para_mi(app: State<Quipboard>, id: Uuid) -> Res<()> {
+    let (datos, ruta) = {
+        let b = tomar(&app.biblioteca);
+        (b.sonido(id)?.clone(), b.ruta(id))
+    };
+    let audio = cargar(&mut tomar(&app.cache), &datos, &ruta)?;
+    oir(&app, audio.muestras.clone(), audio.ganancia);
+    Ok(())
+}
+
+// La ventana descarga el audio: solo tiene permiso para conectarse al servidor de audios de Discord.
+#[tauri::command(async)]
+fn oir_de_discord(app: State<Quipboard>, datos: Vec<u8>) -> Res<()> {
+    let audio = decodificar(datos)?;
+    oir(&app, audio.muestras, db_a_lineal(audio.ganancia_db));
+    Ok(())
+}
+
+#[tauri::command(async)]
+fn agregar_de_discord(app: State<Quipboard>, sonido: DeDiscord, datos: Vec<u8>) -> Res<()> {
+    let nuevo = Preparado::new(&sonido.nombre, decodificar(datos)?);
+    tomar(&app.biblioteca).agregar_de_discord(nuevo, sonido).map(|_| ())
 }
 
 fn cortar(app: &AppHandle) {
@@ -656,6 +691,10 @@ fn main() {
                 registro: Mutex::default(),
                 grabacion: Mutex::default(),
             });
+            // Se crea aquí y no en la configuración para poder pegar la lista de Discord sin otro permiso.
+            tauri::WebviewWindowBuilder::from_config(app, &app.config().app.windows[0])?
+                .enable_clipboard_access()
+                .build()?;
             bandeja(app)?;
             vigilar_estado(app.handle().clone());
             Ok(())
@@ -676,6 +715,9 @@ fn main() {
             estado,
             nivel_microfono,
             sonar,
+            oir_para_mi,
+            oir_de_discord,
+            agregar_de_discord,
             cortar_todo,
             importar,
             editar_sonido,

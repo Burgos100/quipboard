@@ -4,19 +4,21 @@ Botonera de sonidos para Windows 11. El nombre junta *quip* (ocurrencia) y *clip
 
 > **En desarrollo.** Ya funcionan los botones, los atajos y «guardar lo último». Falta probarla más tiempo y en más juegos. El plan completo está en [PLAN.md](PLAN.md).
 
-![Ventana de Quipboard con botones de colores, uno sonando](docs/botonera.png)
+![Ventana de Quipboard con los sonidos agrupados por categoría, uno sonando](docs/botonera.png)
 
 ## Qué hace
 
-- Suelta audios WAV, MP3, FLAC, OGG o M4A y aparecen como botones.
+- Suelta audios WAV, MP3, FLAC, OGG (Vorbis u Opus) o M4A sobre una categoría y quedan en ella.
+- Escucha un sonido solo tú antes de que lo oigan los demás.
+- Importa los sonidos de tus servidores de Discord, sin Nitro. Tú eliges cuáles.
 - Volumen separado para ti y para los demás.
 - Empareja el volumen de todos los sonidos y evita los picos que revientan oídos.
 - Atajos de teclado globales, uno por sonido, que eliges tú. Avisa si otro programa ya usa esa combinación.
 - Guarda como botón los últimos 10 segundos de lo que sonó en el PC. Viene apagado, vive en memoria y nada llega al disco hasta que lo pides.
 - Medidor de tu micrófono.
-- Categorías, buscador y ocho colores.
+- Favoritos, categorías, buscador, emojis y ocho colores.
 - Si desconectas el micrófono o los audífonos, se recupera sola.
-- Sin cuentas, sin nube y sin telemetría: todo queda en tu PC.
+- Sin cuentas, sin nube y sin telemetría: todo queda en tu PC. Solo se conecta a internet en la pantalla «Importar de Discord», para bajar los audios que pidas y las imágenes de la lista.
 
 ## Cómo usarla
 
@@ -39,6 +41,14 @@ Para probarla sin instalar: `npm run tauri dev`.
 
 Si tus amigos te oyen a ti pero no a los sonidos, desactiva la supresión de ruido de Discord.
 
+## Importar de Discord
+
+1. Copia en Discord la lista de tus sonidos con el plugin de Quipboard para Vencord, que va aparte y aún no está publicado. También sirve el enlace de un solo sonido (`https://cdn.discordapp.com/soundboard-sounds/…`).
+2. En Quipboard, abre **Importar de Discord** y pégala.
+3. Escucha, marca los que quieras y agrégalos. Quedan en una categoría con el nombre de su servidor.
+
+Vencord modifica Discord y **va contra sus términos de servicio**: úsalo bajo tu propio riesgo. Los sonidos son de quien los subió; respeta sus derechos.
+
 ## Antes de grabar a otros
 
 «Guardar lo último» también recoge las voces de tus amigos. Avísales, y apágalo en llamadas privadas: en muchos lugares grabar sin avisar es ilegal.
@@ -55,7 +65,7 @@ Si tus amigos te oyen a ti pero no a los sonidos, desactiva la supresión de rui
 ```powershell
 npm run build            # revisa los tipos y construye la ventana; va primero
 cargo test --workspace   # no necesita dispositivos de audio
-npm test                 # reglas de los atajos
+npm test                 # reglas de los atajos y lectura de la lista de Discord
 ```
 
 ## Licencia

@@ -9,6 +9,7 @@ ebur128 = "0.1.11"
 rtrb = "0.4.1"
 rubato = "5.1.1"
 symphonia = { version = "0.6.1", features = ["aac", "isomp4", "mp3"] }
+unsafe-libopus = "0.2.0"
 wasapi = "0.28.0"
 # La misma versión que usa wasapi por dentro.
 windows = { version = "0.62.2", features = [

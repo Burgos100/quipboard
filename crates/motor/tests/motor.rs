@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use motor::importar::{db_a_lineal, importar};
+use motor::importar::{db_a_lineal, importar, importar_datos};
 use motor::mezclador::{Id, Sonido};
 use motor::salida::SalidaPrueba;
 use motor::{AlRepetir, BLOQUE, HZ, Motor};
@@ -66,7 +66,7 @@ fn datos(nombre: &str) -> PathBuf {
 /// Cada archivo es un tono de 440 Hz de un segundo, solo en el canal izquierdo.
 #[test]
 fn importa_cada_formato() {
-    for nombre in ["tono.wav", "tono.mp3", "tono.flac", "tono.ogg", "tono.m4a"] {
+    for nombre in ["tono.wav", "tono.mp3", "tono.flac", "tono.ogg", "tono.opus", "tono.m4a"] {
         let i = importar(&datos(nombre)).unwrap_or_else(|e| panic!("{nombre}: {e}"));
         let frames = i.muestras.len() / 2;
         assert!(frames.abs_diff(HZ) < 4_000, "{nombre}: {frames} frames");
@@ -81,6 +81,25 @@ fn importa_cada_formato() {
         assert!(derecho < 500, "{nombre}: canales mezclados ({derecho})");
         assert!(i.ganancia_db.is_finite());
     }
+}
+
+/// Lo que llega de Discord no tiene nombre ni extensión.
+#[test]
+fn importa_desde_memoria() {
+    for nombre in ["tono.mp3", "tono.opus"] {
+        let bytes = std::fs::read(datos(nombre)).unwrap();
+        let archivo = importar(&datos(nombre)).unwrap();
+        assert!(importar_datos(bytes.clone()).unwrap().muestras == archivo.muestras, "{nombre}");
+        // Cortado o alterado: puede fallar, pero no caerse.
+        for i in (40..bytes.len()).step_by(97) {
+            let mut roto = bytes[..bytes.len() - i / 2].to_vec();
+            if let Some(b) = roto.get_mut(i) {
+                *b ^= 0xff;
+            }
+            let _ = importar_datos(roto);
+        }
+    }
+    assert!(importar_datos(vec![]).is_err());
 }
 
 #[test]

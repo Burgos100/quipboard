@@ -5,7 +5,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use motor::HZ;
-use motor::importar::{Importado, importar};
+use motor::importar::{Importado, importar, importar_datos};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -61,12 +61,23 @@ pub struct Sonido {
     pub al_repetir: Repetir,
     #[serde(default)]
     pub atajo: Option<String>,
+    /// Un emoji, o una imagen pequeña como `data:`.
+    #[serde(default)]
+    pub emoji: Option<String>,
+    #[serde(default)]
+    pub favorito: bool,
+    /// Número del sonido en Discord, para no agregarlo dos veces.
+    #[serde(default)]
+    pub discord: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Categoria {
     pub id: Uuid,
     pub nombre: String,
+    /// Imagen pequeña como `data:`.
+    #[serde(default)]
+    pub icono: Option<String>,
 }
 
 /// Lo que se puede cambiar de un sonido desde la ventana.
@@ -79,6 +90,19 @@ pub struct Cambios {
     normalizar: bool,
     al_repetir: Repetir,
     atajo: Option<String>,
+    emoji: Option<String>,
+    #[serde(default)]
+    favorito: bool,
+}
+
+/// Lo que se sabe de un sonido elegido en la pantalla de Discord.
+#[derive(Deserialize)]
+pub struct DeDiscord {
+    id: String,
+    pub nombre: String,
+    emoji: Option<String>,
+    servidor: String,
+    icono: Option<String>,
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -191,6 +215,21 @@ fn nombre_valido(nombre: &str) -> Res<String> {
     if nombre.is_empty() { Err("Escribe un nombre.".into()) } else { Ok(nombre) }
 }
 
+// shortcut: las imágenes van dentro del JSON, que se reescribe entero en cada cambio; pasarlas a
+// archivos si alguien reúne miles de sonidos.
+fn imagen_valida(i: Option<String>) -> Option<String> {
+    i.filter(|i| i.starts_with("data:image/") && i.len() <= 64 * 1024)
+}
+
+fn emoji_valido(e: Option<String>) -> Option<String> {
+    let e = e?.trim().to_string();
+    if e.starts_with("data:") {
+        return imagen_valida(Some(e));
+    }
+    // Una familia o una bandera son un solo emoji hecho de varios caracteres.
+    (!e.is_empty() && e.chars().count() <= 12).then_some(e)
+}
+
 // ---------- Biblioteca ----------
 
 impl Biblioteca {
@@ -297,22 +336,52 @@ impl Biblioteca {
 
     /// Registra un audio ya preparado con `preparar`.
     pub fn agregar(&mut self, nuevo: Preparado, categoria: Option<Uuid>) -> Res<Uuid> {
+        self.insertar(nuevo, |d, s| {
+            s.categoria = categoria.filter(|c| d.categorias.iter().any(|x| x.id == *c));
+        })
+    }
+
+    /// Queda en una categoría con el nombre de su servidor; si no existe, se crea.
+    pub fn agregar_de_discord(&mut self, nuevo: Preparado, origen: DeDiscord) -> Res<Uuid> {
+        if self.sonidos().iter().any(|s| s.discord.as_ref() == Some(&origen.id)) {
+            return Err("Ya lo tienes en Quipboard.".into());
+        }
+        let servidor = nombre_valido(&origen.servidor)?;
+        self.insertar(nuevo, |d, s| {
+            let existente = d.categorias.iter().find(|c| c.nombre == servidor).map(|c| c.id);
+            s.categoria = existente.or_else(|| {
+                let id = Uuid::new_v4();
+                let icono = imagen_valida(origen.icono);
+                d.categorias.push(Categoria { id, nombre: servidor, icono });
+                Some(id)
+            });
+            s.emoji = emoji_valido(origen.emoji);
+            s.discord = Some(origen.id);
+        })
+    }
+
+    fn insertar(&mut self, nuevo: Preparado, completar: impl FnOnce(&mut Datos, &mut Sonido)) -> Res<Uuid> {
         let id = Uuid::new_v4();
         let ruta = self.ruta(id);
         let r = escribir_wav(&ruta, &nuevo.muestras).and_then(|()| {
             self.cambiar(|d| {
-                d.sonidos.push(Sonido {
+                let mut s = Sonido {
                     id,
                     nombre: nuevo.nombre,
                     color: REPARTO[d.sonidos.len() % REPARTO.len()],
-                    categoria: categoria.filter(|c| d.categorias.iter().any(|x| x.id == *c)),
+                    categoria: None,
                     duracion_ms: (nuevo.muestras.len() / 2 * 1_000 / HZ) as u32,
                     volumen_db: 0.0,
                     ganancia_normalizacion_db: nuevo.ganancia_db,
                     normalizar: true,
                     al_repetir: Repetir::default(),
                     atajo: None,
-                });
+                    emoji: None,
+                    favorito: false,
+                    discord: None,
+                };
+                completar(d, &mut s);
+                d.sonidos.push(s);
                 Ok(())
             })
         });
@@ -338,6 +407,8 @@ impl Biblioteca {
             s.normalizar = c.normalizar;
             s.al_repetir = c.al_repetir;
             s.atajo = c.atajo;
+            s.emoji = emoji_valido(c.emoji);
+            s.favorito = c.favorito;
             Ok(())
         })
     }
@@ -363,7 +434,7 @@ impl Biblioteca {
         let nombre = nombre_valido(nombre)?;
         let id = Uuid::new_v4();
         self.cambiar(|d| {
-            d.categorias.push(Categoria { id, nombre });
+            d.categorias.push(Categoria { id, nombre, icono: None });
             Ok(())
         })?;
         Ok(id)
@@ -413,11 +484,18 @@ impl Preparado {
 
 /// Decodifica un archivo del usuario. Es lento: se hace sin bloquear la biblioteca.
 pub fn preparar(ruta: &Path) -> Res<Preparado> {
-    // Un archivo malicioso o roto puede hacer fallar al decodificador; no debe caer la app.
-    let importado = std::panic::catch_unwind(|| importar(ruta).map_err(|e| e.to_string()))
-        .map_err(|_| "El archivo está dañado.")??;
+    let importado = con_cuidado(|| importar(ruta))?;
     let nombre = ruta.file_stem().map(|n| n.to_string_lossy().replace('_', " ")).unwrap_or_default();
     Ok(Preparado::new(&nombre, importado))
+}
+
+pub fn decodificar(datos: Vec<u8>) -> Res<Importado> {
+    con_cuidado(|| importar_datos(datos))
+}
+
+/// Un archivo malicioso o roto puede hacer fallar al decodificador; no debe caer la app.
+fn con_cuidado(f: impl FnOnce() -> motor::Res<Importado> + std::panic::UnwindSafe) -> Res<Importado> {
+    std::panic::catch_unwind(|| f().map_err(|e| e.to_string())).map_err(|_| "El archivo está dañado.")?
 }
 
 #[cfg(test)]
@@ -460,7 +538,7 @@ mod pruebas {
         b.agregar(audio("Bocina"), Some(memes)).unwrap();
         let id = b.sonidos()[0].id;
         let cambios = r#"{"nombre":"Corneta","color":"hielo","categoria":null,"volumen_db":99,
-            "normalizar":false,"al_repetir":"detener","atajo":"Numpad1"}"#;
+            "normalizar":false,"al_repetir":"detener","atajo":"Numpad1","emoji":" 📯 ","favorito":true}"#;
         b.editar(id, serde_json::from_str(cambios).unwrap()).unwrap();
         b.ajustes.volumen_mi = 0.25;
         b.ajustes.atajo_cortar = Some("F9".into());
@@ -470,6 +548,7 @@ mod pruebas {
         let s = b.sonido(id).unwrap();
         assert_eq!((s.nombre.as_str(), s.color, s.volumen_db), ("Corneta", Color::Hielo, 12.0));
         assert_eq!((s.duracion_ms, s.al_repetir, s.categoria), (1_000, Repetir::Detener, None));
+        assert_eq!((s.emoji.as_deref(), s.favorito), (Some("📯"), true));
         assert_eq!(b.categorias()[0].nombre, "Memes");
         assert_eq!(b.ajustes.volumen_mi, 0.25);
         assert_eq!(leer_wav(&b.ruta(id)).unwrap(), vec![100; HZ * 2]);
@@ -479,16 +558,44 @@ mod pruebas {
     }
 
     #[test]
-    fn abre_una_biblioteca_anterior_a_los_atajos() {
+    fn abre_una_biblioteca_anterior() {
         let c = Carpeta::new();
-        c.abrir().agregar(audio("Uno"), None).unwrap();
+        let mut b = c.abrir();
+        b.crear_categoria("Memes").unwrap();
+        b.agregar(audio("Uno"), None).unwrap();
         let ruta = c.archivo("biblioteca.json");
         let mut v: serde_json::Value = serde_json::from_slice(&fs::read(&ruta).unwrap()).unwrap();
-        v["sonidos"][0].as_object_mut().unwrap().remove("atajo").unwrap();
+        for campo in ["atajo", "emoji", "favorito", "discord"] {
+            v["sonidos"][0].as_object_mut().unwrap().remove(campo).unwrap();
+        }
+        v["categorias"][0].as_object_mut().unwrap().remove("icono").unwrap();
         fs::write(&ruta, v.to_string()).unwrap();
         let b = c.abrir();
         assert_eq!(nombres(&b), ["Uno"]);
         assert!(b.aviso.is_none() && b.atajos().is_empty());
+    }
+
+    #[test]
+    fn lo_de_discord_se_agrupa_por_servidor_y_no_se_repite() {
+        let c = Carpeta::new();
+        let mut b = c.abrir();
+        let origen = |id: &str, emoji: &str| DeDiscord {
+            id: id.into(),
+            nombre: String::new(),
+            emoji: Some(emoji.into()),
+            servidor: "Mi servidor".into(),
+            icono: Some("https://ejemplo.com/rastreador.png".into()),
+        };
+        b.agregar_de_discord(audio("Uno"), origen("1", "data:image/webp;base64,AA")).unwrap();
+        b.agregar_de_discord(audio("Dos"), origen("2", "data:text/html,malo")).unwrap();
+        assert!(b.agregar_de_discord(audio("Uno"), origen("1", "🎺")).is_err());
+        let b = c.abrir();
+        assert_eq!(nombres(&b), ["Uno", "Dos"]);
+        assert_eq!(b.categorias().len(), 1);
+        // Solo se aceptan imágenes incluidas, nunca direcciones de internet.
+        assert_eq!(b.categorias()[0].icono, None);
+        assert!(b.sonidos().iter().all(|s| s.categoria == Some(b.categorias()[0].id)));
+        assert!(b.sonidos()[0].emoji.is_some() && b.sonidos()[1].emoji.is_none());
     }
 
     #[test]

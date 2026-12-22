@@ -97,7 +97,7 @@
     padding: 8px 10px;
     text-align: left;
     background: var(--hueco);
-    border: 1px solid #7d7468;
+    border: 1px solid var(--contorno);
     border-radius: 6px;
   }
 

@@ -1,16 +1,19 @@
 //! De un archivo cualquiera a 48 kHz, estéreo, 16 bits, con su ganancia de volumen parejo.
 
 use std::fs::File;
+use std::io::Cursor;
 use std::path::Path;
 
 use ebur128::{EbuR128, Mode};
 use rubato::audioadapter_buffers::direct::InterleavedSlice;
 use rubato::audioadapter_buffers::owned::InterleavedOwned;
 use rubato::{Fft, FixedSync, Resampler};
+use symphonia::core::codecs::audio::well_known::CODEC_ID_OPUS;
 use symphonia::core::errors::Error as ErrorAudio;
-use symphonia::core::formats::TrackType;
+use symphonia::core::formats::{FormatReader, TrackType};
 use symphonia::core::formats::probe::Hint;
-use symphonia::core::io::MediaSourceStream;
+use symphonia::core::io::{MediaSource, MediaSourceStream};
+use unsafe_libopus::{OpusDecoder, opus_decode_float, opus_decoder_create, opus_decoder_destroy};
 
 use crate::{HZ, Res};
 
@@ -30,7 +33,15 @@ pub fn db_a_lineal(db: f32) -> f32 {
 }
 
 pub fn importar(ruta: &Path) -> Res<Importado> {
-    let (estereo, hz) = decodificar(ruta)?;
+    let archivo = File::open(ruta).map_err(|e| format!("No se pudo abrir el archivo: {e}"))?;
+    let extension = ruta.extension().and_then(|e| e.to_str());
+    let (estereo, hz) = decodificar(Box::new(archivo), extension)?;
+    preparar(&remuestrear(estereo, hz)?)
+}
+
+/// Un audio que ya está en memoria, sin nombre ni extensión.
+pub fn importar_datos(datos: Vec<u8>) -> Res<Importado> {
+    let (estereo, hz) = decodificar(Box::new(Cursor::new(datos)), None)?;
     preparar(&remuestrear(estereo, hz)?)
 }
 
@@ -42,11 +53,10 @@ pub(crate) fn preparar(estereo: &[f32]) -> Res<Importado> {
     Ok(Importado { muestras, ganancia_db })
 }
 
-fn decodificar(ruta: &Path) -> Res<(Vec<f32>, usize)> {
-    let archivo = File::open(ruta).map_err(|e| format!("No se pudo abrir el archivo: {e}"))?;
-    let flujo = MediaSourceStream::new(Box::new(archivo), Default::default());
+fn decodificar(origen: Box<dyn MediaSource>, extension: Option<&str>) -> Res<(Vec<f32>, usize)> {
+    let flujo = MediaSourceStream::new(origen, Default::default());
     let mut pista_por_extension = Hint::new();
-    if let Some(ext) = ruta.extension().and_then(|e| e.to_str()) {
+    if let Some(ext) = extension {
         pista_por_extension.with_extension(ext);
     }
     let mut formato = symphonia::default::get_probe()
@@ -59,6 +69,13 @@ fn decodificar(ruta: &Path) -> Res<(Vec<f32>, usize)> {
         .as_ref()
         .and_then(|p| p.audio())
         .ok_or("No se reconoce el audio del archivo.")?;
+    if parametros.codec == CODEC_ID_OPUS {
+        if parametros.channels.as_ref().is_some_and(|c| c.count() > 2) {
+            return Err("El audio Opus de más de dos canales aún no es compatible.".into());
+        }
+        let sobra = pista.delay.unwrap_or(0) as usize;
+        return Ok((decodificar_opus(&mut *formato, id, sobra)?, HZ));
+    }
     let mut decodificador = symphonia::default::get_codecs()
         .make_audio_decoder(parametros, &Default::default())
         .map_err(|_| "Este tipo de audio aún no es compatible.")?;
@@ -96,6 +113,48 @@ fn decodificar(ruta: &Path) -> Res<(Vec<f32>, usize)> {
         return Err("El archivo está dañado o no contiene sonido.".into());
     }
     Ok((estereo, hz))
+}
+
+/// Symphonia lee el contenedor, pero no trae decodificador de Opus.
+fn decodificar_opus(formato: &mut dyn FormatReader, id: u32, sobra: usize) -> Res<Vec<f32>> {
+    /// Lo más que dura un paquete: 120 ms.
+    const PAQUETE: usize = HZ * 120 / 1_000;
+    struct Opus(*mut OpusDecoder);
+    impl Drop for Opus {
+        fn drop(&mut self) {
+            // SAFETY: lo creó `opus_decoder_create` y nadie más lo libera.
+            unsafe { opus_decoder_destroy(self.0) }
+        }
+    }
+    let mut error = 0;
+    // SAFETY: `error` vive durante la llamada. Con dos canales, el mono sale en ambos.
+    let opus = Opus(unsafe { opus_decoder_create(HZ as i32, 2, &mut error) });
+    if opus.0.is_null() || error != 0 {
+        return Err("No se pudo preparar el decodificador de Opus.".into());
+    }
+    let mut estereo: Vec<f32> = Vec::new();
+    let mut paquete = vec![0.0; PAQUETE * 2];
+    while let Ok(Some(p)) = formato.next_packet() {
+        if p.track_id != id || p.data.is_empty() {
+            continue;
+        }
+        // SAFETY: los tamaños que se pasan son los de `p.data` y `paquete`.
+        let frames = unsafe {
+            let (datos, largo) = (p.data.as_ptr(), p.data.len() as i32);
+            opus_decode_float(&mut *opus.0, datos, largo, paquete.as_mut_ptr(), PAQUETE as i32, 0)
+        };
+        // Negativo: paquete dañado; se sigue con el próximo.
+        estereo.extend(&paquete[..frames.max(0) as usize * 2]);
+        if estereo.len() / 2 > MAX_MINUTOS * 60 * HZ {
+            return Err(format!("Dura más de {MAX_MINUTOS} minutos.").into());
+        }
+    }
+    // Opus empieza con unos milisegundos de relleno.
+    estereo.drain(..(sobra * 2).min(estereo.len()));
+    if estereo.is_empty() {
+        return Err("El archivo está dañado o no contiene sonido.".into());
+    }
+    Ok(estereo)
 }
 
 fn remuestrear(estereo: Vec<f32>, hz: usize) -> Res<Vec<f32>> {

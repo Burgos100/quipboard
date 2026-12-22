@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import Atajo from "./Atajo.svelte";
+  import Emoji from "./Emoji.svelte";
   import { COLORES, type Categoria, type Color, type Sonido } from "./tipos";
 
   interface Props {
@@ -21,8 +22,7 @@
 
   function guardar(e: SubmitEvent) {
     e.preventDefault();
-    const { nombre, color, categoria, volumen_db, normalizar, al_repetir, atajo } = s;
-    alGuardar({ nombre, color, categoria, volumen_db, normalizar, al_repetir, atajo });
+    alGuardar(s);
   }
 </script>
 
@@ -39,10 +39,25 @@
   {:else}
     <form onsubmit={guardar}>
       <h2 id="titulo-editor">Editar sonido</h2>
-      <label class="campo">
-        Nombre
-        <input type="text" bind:value={s.nombre} maxlength="60" required />
-      </label>
+      <div class="cabeza">
+        <label class="campo">
+          Nombre
+          <input type="text" bind:value={s.nombre} maxlength="60" required />
+        </label>
+        {#if s.emoji?.startsWith("data:")}
+          <div class="campo">
+            Emoji
+            <button type="button" class="plano imagen" onclick={() => (s.emoji = null)}>
+              <Emoji emoji={s.emoji} nombre={s.nombre} />Quitar
+            </button>
+          </div>
+        {:else}
+          <label class="campo">
+            Emoji
+            <input type="text" bind:value={s.emoji} maxlength="16" placeholder="Win + ." />
+          </label>
+        {/if}
+      </div>
       <fieldset>
         <legend>Color</legend>
         {#each Object.entries(COLORES) as [id, nombre] (id)}
@@ -88,6 +103,10 @@
 </dialog>
 
 <style>
+  .cabeza { display: grid; grid-template-columns: 1fr 110px; gap: 14px; }
+
+  .imagen { display: flex; gap: 8px; align-items: center; justify-content: center; }
+
   fieldset {
     display: flex;
     gap: 10px;

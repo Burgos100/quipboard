@@ -5,15 +5,18 @@
   import { tick } from "svelte";
   import { open } from "@tauri-apps/plugin-dialog";
   import Ajustes from "./Ajustes.svelte";
-  import Boton from "./Boton.svelte";
+  import { nombreAtajo } from "./atajos.ts";
+  import Discord from "./Discord.svelte";
   import Editor from "./Editor.svelte";
+  import Ficha from "./Ficha.svelte";
   import Guia, { PASOS } from "./Guia.svelte";
+  import Icono from "./Icono.svelte";
   import Medidor from "./Medidor.svelte";
-  import { ESTADOS, type Categoria, type Estado, type Fallo, type Sonido, type Vista } from "./tipos";
+  import Panel, { type Seccion } from "./Panel.svelte";
+  import { ESTADOS, plano, type Categoria, type Estado, type Fallo, type Sonido, type Vista } from "./tipos";
 
   let vista: Vista | undefined = $state();
   let estado: Estado = $state("en_vivo");
-  let elegida: string | null = $state(null);
   let busqueda = $state("");
   let editando: Sonido | undefined = $state();
   let categoriaAbierta: { id: string | null; nombre: string } | undefined = $state();
@@ -21,28 +24,49 @@
   let verBandeja = $state(false);
   let verCaptura = $state(false);
   let verGuia = $state(false);
+  let verDiscord = $state(false);
+  let mirado: Sonido | undefined = $state();
   let nivel = $state(0);
   /** La página no se entera por sí sola de que su ventana está escondida. */
   let visible = true;
   let mensaje = $state("");
   let arrastrando = $state(false);
+  /** Categoría bajo el archivo que se está arrastrando. */
+  let destino: Categoria | null = $state(null);
   let importando = $state(0);
   let avisos: string[] = $state([]);
   let sonando: Record<string, { turno: number; ms: number }> = $state({});
   let turno = 0;
 
-  const visibles = $derived.by(() => {
-    const plano = (t: string) => t.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
-    return (vista?.sonidos ?? []).filter(
-      (s) => (!elegida || s.categoria === elegida) && plano(s.nombre).includes(plano(busqueda.trim())),
-    );
+  /** `categoria` falta en las secciones donde no se puede soltar un audio. */
+  type Grupo = Seccion & { sonidos: Sonido[]; categoria?: Categoria };
+
+  const secciones = $derived.by((): Grupo[] => {
+    if (!vista?.sonidos.length) return [];
+    const { sonidos, categorias } = vista;
+    if (busqueda.trim()) {
+      const hallados = sonidos.filter((s) => plano(s.nombre).includes(plano(busqueda)));
+      return hallados.length ? [{ id: "busqueda", nombre: "Resultados de la búsqueda", sueltos: true, sonidos: hallados }] : [];
+    }
+    const favoritos = sonidos.filter((s) => s.favorito);
+    const sueltos = sonidos.filter((s) => !s.categoria);
+    return [
+      ...(favoritos.length ? [{ id: "favoritos", nombre: "Favoritos", favoritos: true, sonidos: favoritos }] : []),
+      ...categorias.map((c) => ({ ...c, categoria: c, sonidos: sonidos.filter((s) => s.categoria === c.id) })),
+      ...(sueltos.length ? [{ id: "sueltos", nombre: "Sin categoría", sueltos: true, sonidos: sueltos }] : []),
+    ];
   });
+
+  function duracion(ms: number) {
+    const s = ms / 1000;
+    if (s < 60) return `${s.toLocaleString("es", { maximumFractionDigits: 1 })} s`;
+    return `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+  }
 
   const avisar = (e: unknown) => avisos.push(String(e));
 
   async function cargar() {
     vista = await invoke<Vista>("abrir_biblioteca");
-    if (elegida && !vista.categorias.some((c) => c.id === elegida)) elegida = null;
   }
 
   /** Ejecuta un cambio y vuelve a leer: lo que se ve es siempre lo guardado. */
@@ -62,24 +86,24 @@
     if (ms) setTimeout(() => sonando[id]?.turno === mio && delete sonando[id], ms);
   }
 
-  async function importar(rutas: string[]) {
+  async function importar(rutas: string[], categoria: string | null = null) {
     if (!rutas.length) return;
     importando += rutas.length;
     // De a uno, para que los botones aparezcan a medida que están listos.
     for (const ruta of rutas) {
-      const fallos = (await cambiar("importar", { rutas: [ruta], categoria: elegida })) as Fallo[] | undefined;
+      const fallos = (await cambiar("importar", { rutas: [ruta], categoria })) as Fallo[] | undefined;
       for (const f of fallos ?? []) avisar(`${f.archivo}: ${f.motivo}`);
       importando--;
     }
   }
 
-  async function elegirArchivos() {
+  async function elegirArchivos(categoria: string | null = null) {
     const rutas = await open({
       multiple: true,
       title: "Agregar sonidos",
-      filters: [{ name: "Audio", extensions: ["wav", "mp3", "flac", "ogg", "m4a"] }],
+      filters: [{ name: "Audio", extensions: ["wav", "mp3", "flac", "ogg", "opus", "m4a"] }],
     });
-    await importar(rutas ?? []);
+    await importar(rutas ?? [], categoria);
   }
 
   async function guardarCategoria(e: SubmitEvent) {
@@ -87,7 +111,11 @@
     const { id, nombre } = categoriaAbierta!;
     categoriaAbierta = undefined;
     if (id) await cambiar("renombrar_categoria", { id, nombre });
-    else elegida = ((await cambiar("crear_categoria", { nombre })) as string | undefined) ?? elegida;
+    else {
+      const nueva = await cambiar("crear_categoria", { nombre });
+      await tick();
+      document.querySelector(`[data-seccion="${nueva}"]`)?.scrollIntoView();
+    }
   }
 
   function volumen(guardar: boolean) {
@@ -102,11 +130,10 @@
   }
 
   async function mostrarGuardado(id: string) {
-    elegida = null;
     busqueda = "";
     await cargar();
     await tick();
-    document.getElementById(`s-${id}`)?.scrollIntoView({ block: "center" });
+    document.querySelector(`[data-sonido="${id}"]`)?.scrollIntoView({ block: "center" });
     mensaje = `Guardado: «${vista?.sonidos.find((s) => s.id === id)?.nombre}»`;
     setTimeout(() => (mensaje = ""), 4000);
   }
@@ -143,8 +170,19 @@
   }, 80);
   listen("explicar_bandeja", () => (verBandeja = true));
   getCurrentWebview().onDragDropEvent(({ payload: p }) => {
+    // Las ventanas abiertas encima no reciben archivos.
+    if (document.querySelector("dialog[open]")) return;
     arrastrando = p.type === "enter" || p.type === "over";
-    if (p.type === "drop") importar(p.paths);
+    if (p.type === "leave") destino = null;
+    if (p.type === "over" || p.type === "drop") {
+      const { x, y } = p.position.toLogical(devicePixelRatio);
+      const s = document.elementFromPoint(x, y)?.closest<HTMLElement>("[data-seccion]");
+      destino = vista?.categorias.find((c) => c.id === s?.dataset.seccion) ?? null;
+    }
+    if (p.type === "drop") {
+      importar(p.paths, destino?.id);
+      destino = null;
+    }
   });
 </script>
 
@@ -156,7 +194,6 @@
     </button>
     <Medidor {nivel} />
     <button class="plano" onclick={() => (verAjustes = true)}>Ajustes</button>
-    <button class="fuerte" onclick={elegirArchivos}>Agregar</button>
   </header>
 
   {#if avisos.length}
@@ -168,54 +205,88 @@
     </div>
   {/if}
 
-  {#if vista?.sonidos.length}
-    <nav aria-label="Categorías">
-      <button class="pestana" aria-pressed={!elegida} onclick={() => (elegida = null)}>Todos</button>
-      {#each vista.categorias as c (c.id)}
-        <button
-          class="pestana"
-          aria-pressed={elegida === c.id}
-          onclick={() => (elegida === c.id ? editarCategoria(c) : (elegida = c.id))}
-          oncontextmenu={() => editarCategoria(c)}
-          title={elegida === c.id ? "Pulsa otra vez para cambiarla" : undefined}
-        >{c.nombre}</button>
-      {/each}
-      <button class="pestana" onclick={() => (categoriaAbierta = { id: null, nombre: "" })}>Nueva categoría</button>
-      <input type="search" placeholder="Buscar" aria-label="Buscar sonidos" bind:value={busqueda} />
-    </nav>
+  {#if vista && !vista.sonidos.length && !importando}
+    <main class={["vacia", { arrastrando }]}>
+      <p class="grande">{arrastrando ? "Suelta para agregar" : "Suelta aquí tus audios"}</p>
+      <p class="nota">WAV, MP3, FLAC, OGG o M4A, de hasta 5 minutos</p>
+      <div class="acciones">
+        <button class="plano" onclick={() => (verDiscord = true)}>Importar de Discord</button>
+        <button class="fuerte" onclick={() => elegirArchivos()}>Elegir archivos</button>
+      </div>
+    </main>
+  {:else}
+    <main class={{ arrastrando }}>
+      <Panel {secciones} etiqueta="Categorías" alMenu={(s) => s.categoria && editarCategoria(s.categoria)}>
+        {#snippet barra()}
+          <input type="search" placeholder="Buscar el sonido ideal" aria-label="Buscar sonidos" bind:value={busqueda} />
+          <button class="plano" onclick={() => (verDiscord = true)}>Importar de Discord</button>
+          <button class="fuerte" onclick={() => elegirArchivos()}>Agregar</button>
+        {/snippet}
+        {#snippet fin()}
+          <button class="lugar" onclick={() => (categoriaAbierta = { id: null, nombre: "" })}
+            aria-label="Nueva categoría" title="Nueva categoría"><Icono nombre="mas" /></button>
+        {/snippet}
+        {#snippet herramientas(g)}
+          {const c = $derived(g.categoria)}
+          {#if c}
+            <button onclick={() => elegirArchivos(c.id)} aria-label="Agregar a {c.nombre}" title="Agregar aquí">
+              <Icono nombre="mas" />
+            </button>
+            <button onclick={() => editarCategoria(c)} aria-label="Cambiar {c.nombre}" title="Cambiar categoría">
+              <Icono nombre="lapiz" />
+            </button>
+          {/if}
+        {/snippet}
+        {#snippet contenido(g)}
+          <div class={["rejilla", { destino: destino && destino.id === g.id }]}>
+            {#each g.sonidos as s (s.id)}
+              <div class="celda" data-sonido={s.id}>
+                <Ficha nombre={s.nombre} emoji={s.emoji} color={s.color} suena={sonando[s.id]} apagada={s.perdido}
+                  dato={s.perdido ? "Falta el archivo" : s.atajo ? nombreAtajo(s.atajo) : undefined}
+                  alPulsar={() => invoke("sonar", { id: s.id }).catch(avisar)}
+                  alMenu={() => (editando = s)} alMirar={() => (mirado = s)}>
+                  {#snippet acciones()}
+                    <button onclick={() => invoke("oir_para_mi", { id: s.id }).catch(avisar)}
+                      aria-label="Escuchar {s.nombre}" title="Escuchar solo tú"><Icono nombre="altavoz" /></button>
+                    <button aria-pressed={s.favorito} aria-label="{s.nombre} en favoritos"
+                      title={s.favorito ? "Quitar de favoritos" : "Agregar a favoritos"}
+                      onclick={() => cambiar("editar_sonido", { id: s.id, cambios: { ...s, favorito: !s.favorito } })}>
+                      <Icono nombre="estrella" lleno={s.favorito} />
+                    </button>
+                    <button onclick={() => (editando = s)} aria-label="Editar {s.nombre}" title="Editar">
+                      <Icono nombre="lapiz" />
+                    </button>
+                  {/snippet}
+                </Ficha>
+              </div>
+            {:else}
+              <p class="nota">Suelta audios aquí para agregarlos.</p>
+            {/each}
+          </div>
+        {/snippet}
+        {#snippet vacio()}
+          {#if busqueda.trim() && !secciones.length}
+            <p class="nota nada">Ningún sonido se llama «{busqueda.trim()}».</p>
+          {/if}
+        {/snippet}
+        {#snippet pie()}
+          {const s = $derived(vista?.sonidos.find((x) => x.id === mirado?.id))}
+          <p class="mirado" role="status">
+            {#if destino}Suelta para agregar a <strong>{destino.nombre}</strong>
+            {:else if arrastrando}Suelta para agregar
+            {:else if importando}Agregando {importando}…
+            {:else if s}
+              <strong>{s.nombre}</strong>
+              <span class="nota">
+                {duracion(s.duracion_ms)}{#if s.atajo}, atajo {nombreAtajo(s.atajo)}{vista?.ocupados.includes(s.atajo)
+                  ? " (lo está usando otro programa)" : ""}{/if}
+              </span>
+            {:else}<span class="nota">Pulsa un sonido para que lo oigan todos. El altavoz suena solo para ti.</span>{/if}
+          </p>
+        {/snippet}
+      </Panel>
+    </main>
   {/if}
-
-  <main class={{ arrastrando }}>
-    {#if arrastrando}
-      <p class="centro grande">Suelta para agregar</p>
-    {:else if vista && !vista.sonidos.length && !importando}
-      <div class="centro">
-        <p class="grande">Suelta aquí tus audios</p>
-        <p class="nota">WAV, MP3, FLAC, OGG o M4A, de hasta 5 minutos</p>
-        <button class="fuerte" onclick={elegirArchivos}>Elegir archivos</button>
-      </div>
-    {:else}
-      <div class="botonera">
-        {#each visibles as s (s.id)}
-          <Boton
-            sonido={s}
-            suena={sonando[s.id]}
-            ocupado={!!s.atajo && !!vista?.ocupados.includes(s.atajo)}
-            alPulsar={() => invoke("sonar", { id: s.id }).catch(avisar)}
-            alEditar={() => (editando = s)}
-          />
-        {/each}
-        {#if importando}<p class="cargando" role="status">Agregando {importando}…</p>{/if}
-      </div>
-      {#if vista && !visibles.length && !importando}
-        <p class="centro nota">
-          {busqueda.trim()
-            ? `Ningún sonido se llama «${busqueda.trim()}».`
-            : "Esta categoría está vacía. Suelta audios aquí para agregarlos a ella."}
-        </p>
-      {/if}
-    {/if}
-  </main>
 
   {#if mensaje}<p class="mensaje" role="status">{mensaje}</p>{/if}
 
@@ -258,6 +329,10 @@
   />
 {/if}
 
+{#if verDiscord && vista}
+  <Discord sonidos={vista.sonidos} alAgregar={cargar} alCerrar={() => (verDiscord = false)} />
+{/if}
+
 {#if verAjustes && vista}
   <Ajustes ajustes={vista.ajustes} ocupados={vista.ocupados} {estado} {nivel} alCapturar={capturar}
     alRepetirGuia={() => {
@@ -276,7 +351,7 @@
         Nombre
         <input type="text" bind:value={c.nombre} maxlength="60" required />
       </label>
-      {#if c.id}<p class="nota">Si la eliminas, sus sonidos se conservan en «Todos».</p>{/if}
+      {#if c.id}<p class="nota">Si la eliminas, sus sonidos se conservan sin categoría.</p>{/if}
       <div class="acciones">
         {#if c.id}
           <button type="button" class="plano aparte" onclick={() => {
@@ -342,16 +417,16 @@
     height: 100vh;
   }
 
-  header, nav, footer {
+  header, footer {
     display: flex;
     gap: 10px;
     align-items: center;
-    padding: 14px 22px;
+    padding: 12px 16px;
   }
 
   h1 {
     margin: 0 auto 0 0;
-    font: 800 32px/1 var(--condensada);
+    font: 800 26px/1 var(--condensada);
   }
 
   .estado {
@@ -375,67 +450,26 @@
     padding: 12px 22px;
     overflow: auto;
     color: var(--tinta);
-    background: #f0a893;
+    background: var(--fallo);
   }
 
   .avisos ul { flex: 1; padding: 0; margin: 6px 0; list-style: none; user-select: text; }
 
   .avisos button { border-color: var(--tinta); }
 
-  nav { flex-wrap: wrap; gap: 4px; padding-top: 0; }
+  main { display: flex; flex: 1; min-height: 0; border-top: 1px solid var(--borde); }
 
-  .pestana {
-    max-width: 200px;
-    padding: 6px 12px;
-    overflow: hidden;
-    color: var(--apagado);
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    background: none;
-    border: 0;
-    border-radius: 6px;
-  }
+  .vacia { flex-direction: column; gap: 14px; align-items: center; justify-content: center; background: var(--hueco); }
 
-  .pestana:hover { color: var(--texto); }
+  .arrastrando { outline: 3px dashed var(--texto); outline-offset: -6px; }
 
-  .pestana[aria-pressed="true"] { font-weight: 600; color: var(--texto); background: var(--hueco); }
+  .destino { outline: 2px solid var(--texto); outline-offset: 4px; border-radius: 6px; }
 
-  nav input { width: 170px; margin-left: auto; }
+  .celda { min-width: 0; }
 
-  /* La bandeja hundida donde van montados los botones. */
-  main {
-    position: relative;
-    flex: 1;
-    min-height: 0;
-    padding: 22px;
-    overflow-y: auto;
-    background: var(--hueco);
-    box-shadow: inset 0 6px 12px -6px #000a, inset 0 -6px 12px -6px #000a;
-  }
+  .mirado { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-  .arrastrando { outline: 4px dashed var(--texto); outline-offset: -12px; }
-
-  .botonera {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(158px, 1fr));
-    gap: 16px;
-  }
-
-  .cargando { align-self: center; padding: 14px; }
-
-  .centro {
-    position: absolute;
-    inset: 0;
-    display: grid;
-    gap: 14px;
-    place-content: center;
-    justify-items: center;
-    padding: 22px;
-    text-align: center;
-    pointer-events: none;
-  }
-
-  .centro button { pointer-events: auto; }
+  .nada { padding: 24px 0; text-align: center; }
 
   .grande { font: 800 44px/1 var(--condensada); }
 
@@ -452,22 +486,14 @@
     background: var(--texto);
   }
 
-  .cortar {
-    padding: 14px 22px;
-    font: 800 21px/1 var(--condensada);
-    color: var(--tinta);
-    background: var(--texto);
-    border: 0;
-    border-radius: 10px;
-    box-shadow: 0 6px 0 #958b7d;
-    transition: transform 70ms ease-out, box-shadow 70ms ease-out;
-  }
+  .cortar { padding: 12px 20px; font-weight: 600; color: var(--tinta); background: var(--texto); border: 0; border-radius: 6px; }
 
-  .cortar:active { transform: translateY(5px); box-shadow: 0 1px 0 #958b7d; }
+  .cortar:hover { background: #fff; }
+
+  .cortar:active { transform: translateY(1px); }
 
   @media (max-width: 620px) {
-    header, nav, footer { padding-inline: 14px; }
+    header, footer { padding-inline: 14px; }
     header { flex-wrap: wrap; }
-    main { padding: 14px; }
   }
 </style>

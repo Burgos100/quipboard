@@ -10,7 +10,7 @@ Botonera de sonidos (soundboard) para Windows 11. Inspirada en la categoría de 
 
 **Fase 1 en curso.** El motor está en `crates/motor`, sin interfaz. `cargo test -p motor` no necesita dispositivos. Con el cable real: `--example verificar` (envía un tono: **no usarlo si el usuario está en una llamada**) y `--example consola` (manual). `verificar` pasó; falta que el usuario desenchufe el USB con `consola`.
 
-**Fases 2, 3 y 4 en curso.** App Tauri en `src-tauri/` (`biblioteca.rs` guarda, `main.rs` conecta con el motor) y ventana Svelte en `ui/`. `npm run tauri dev` la abre; `npm run build` debe ir antes de `cargo test --workspace`, que necesita `dist/`; `npm test` prueba las reglas de atajos. Hechos: botonera, medidor, atajos (`ui/atajos.ts`, `registrar_atajos`) y guardar lo último (`crates/motor/src/captura.rs`). También la guía de primer arranque (`ui/Guia.svelte`, `crates/motor/src/prueba.rs`) y el instalador NSIS sin firma (`npm run instalador`, que regenera `src-tauri/licencias.txt`; hazlo al cambiar dependencias). Faltan: que el usuario lo instale, soltar archivos con el ratón, escuchar con sonidos reales y atajos dentro de juegos.
+**Fases 2, 3 y 4 en curso.** App Tauri en `src-tauri/` (`biblioteca.rs` guarda, `main.rs` conecta con el motor) y ventana Svelte en `ui/`. `npm run tauri dev` la abre; `npm run build` debe ir antes de `cargo test --workspace`, que necesita `dist/`; `npm test` prueba las reglas de atajos. Hechos: panel al estilo de Discord (`Panel.svelte`, `Ficha.svelte`), importar de Discord (`Discord.svelte`, `discord.ts`; la lista la copia el plugin del repositorio hermano `../Quipboard-Vencord`), medidor, atajos (`ui/atajos.ts`, `registrar_atajos`) y guardar lo último (`crates/motor/src/captura.rs`). También la guía de primer arranque (`ui/Guia.svelte`, `crates/motor/src/prueba.rs`) y el instalador NSIS sin firma (`npm run instalador`, que regenera `src-tauri/licencias.txt`; hazlo al cambiar dependencias). **El usuario ya la tiene instalada y con datos reales en `%LOCALAPPDATA%\io.github.burgos100.quipboard`: nunca borrarlos.** Para probar, compila con `--config` y otro `identifier`. Faltan: soltar archivos con el ratón, escuchar con sonidos reales y atajos dentro de juegos.
 
 El nombre es **Quipboard**; antes fue Botonazo y Metebulla.
 
@@ -22,7 +22,7 @@ Actualiza esta sección al cerrar cada fase.
 - La salida va detrás de la interfaz `SalidaAOtros`. El núcleo le entrega **solo los sonidos**; capturar y mezclar el micrófono es asunto de cada salida. Así un APO puede sustituir al cable.
 - Stack: Rust (audio y atajos), Tauri 2, Svelte + Vite. Audio con el crate `wasapi`, no `cpal`.
 - Formato interno: 48 kHz, estéreo, `f32`. Modo compartido, por eventos.
-- Datos en JSON + WAV en `%LOCALAPPDATA%`. Sin base de datos, nube ni telemetría.
+- Datos en JSON + WAV en `%LOCALAPPDATA%`. Sin base de datos, nube ni telemetría. Red solo en «Importar de Discord», limitada por la CSP.
 - Prioridad: Discord. El chat de voz de los juegos es deseable.
 - MVP = fases 0 a 4, incluida "guardar lo último que sonó". Recorte y rueda van en la 1.0.
 

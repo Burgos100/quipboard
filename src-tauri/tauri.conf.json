@@ -12,16 +12,17 @@
     "windows": [
       {
         "title": "Quipboard",
+        "create": false,
         "width": 940,
         "height": 640,
         "minWidth": 480,
         "minHeight": 420,
         "theme": "Dark",
-        "backgroundColor": "#34302c"
+        "backgroundColor": "#2b2d31"
       }
     ],
     "security": {
-      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; connect-src ipc: http://ipc.localhost"
+      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: https://cdn.discordapp.com; connect-src ipc: http://ipc.localhost https://cdn.discordapp.com"
     }
   },
   "bundle": {
