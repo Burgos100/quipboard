@@ -1,0 +1,9 @@
+{
+  "version": "0.6.0",
+  "platforms": {
+    "windows-x86_64": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUNjlPR1BENS9xM1h6dDNjLzREMFNLWEdycVRLd2JRTUFGbDBSR3JYaG96d0h5RzVCekVVMTRrRUYrelNaU3cvQ2k1eU8vZHZYcENoRnk5WmRUTkRlMUVERmk4T2F4TkE0PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3OTI2NzA3CWZpbGU6UXVpcGJvYXJkXzAuNi4wX3g2NC1zZXR1cC5leGUJdmVyc2lvbjowLjYuMAo4K1c4WStlMEExdUxic2lWTUFGTU9lNE5PZkh0cFBHZTRmd2h5eGxuSmQvVnRNYmxxY1ZhOWtPT09tbnlzWkFEc09reVU2UGxUaFh6MWFoUGRaVURCdz09Cg==",
+      "url": "https://github.com/Burgos100/quipboard/releases/download/v0.6.0/Quipboard_0.6.0_x64-setup.exe"
+    }
+  }
+}
