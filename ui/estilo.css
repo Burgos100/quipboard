@@ -1,0 +1,140 @@
+/* La carcasa es callada; los botones de goma se llevan toda la atención. */
+:root {
+  --carcasa: #34302c;
+  --hueco: #26231f;
+  --borde: #4b453f;
+  --texto: #f5eee2;
+  --apagado: #c0b5a6;
+  /* Reservado para lo que está sonando y para «en vivo». */
+  --luz: #ffd02e;
+  --tinta: #1d1a17;
+  --condensada: "Barlow Condensed", "Arial Narrow", sans-serif;
+  color-scheme: dark;
+  font: 400 15px/1.45 "Barlow", "Segoe UI", sans-serif;
+  color: var(--texto);
+  background: var(--carcasa);
+}
+
+[data-color="mostaza"] { --goma: #d3a02a; --rotulo: var(--tinta); }
+[data-color="teja"] { --goma: #b84a28; --rotulo: #fff; }
+[data-color="musgo"] { --goma: #8b9c4a; --rotulo: var(--tinta); }
+[data-color="petroleo"] { --goma: #1c7478; --rotulo: #fff; }
+[data-color="ciruela"] { --goma: #874873; --rotulo: #fff; }
+[data-color="arena"] { --goma: #d9c69e; --rotulo: var(--tinta); }
+[data-color="coral"] { --goma: #f0836f; --rotulo: var(--tinta); }
+[data-color="hielo"] { --goma: #a8cddb; --rotulo: var(--tinta); }
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  height: 100vh;
+  overflow: hidden;
+  user-select: none;
+}
+
+button, input, select { font: inherit; color: inherit; }
+
+button { cursor: pointer; }
+
+:focus-visible {
+  outline: 3px solid var(--texto);
+  outline-offset: 2px;
+}
+
+h2 {
+  margin: 0;
+  font: 700 26px/1.1 var(--condensada);
+}
+
+p { margin: 0; }
+
+/* Botones de texto y de acción, para todo lo que no es un sonido. */
+.plano {
+  padding: 7px 12px;
+  background: none;
+  border: 1px solid var(--borde);
+  border-radius: 6px;
+}
+
+.plano:hover { background: #ffffff12; }
+
+.fuerte {
+  padding: 8px 16px;
+  font-weight: 600;
+  color: var(--tinta);
+  background: var(--texto);
+  border: 0;
+  border-radius: 6px;
+}
+
+.fuerte:hover { background: #fff; }
+
+input[type="text"], input[type="search"], select {
+  width: 100%;
+  padding: 8px 10px;
+  background: var(--hueco);
+  border: 1px solid #7d7468;
+  border-radius: 6px;
+}
+
+::placeholder { color: var(--apagado); }
+
+input[type="range"] {
+  width: 100%;
+  height: 26px;
+  margin: 0;
+  appearance: none;
+  background: none;
+}
+
+input[type="range"]::-webkit-slider-runnable-track {
+  height: 8px;
+  background: var(--hueco);
+  border: 1px solid #7d7468;
+  border-radius: 4px;
+}
+
+/* Como el control deslizante de una mesa de mezcla. */
+input[type="range"]::-webkit-slider-thumb {
+  appearance: none;
+  width: 16px;
+  height: 26px;
+  margin-top: -10px;
+  background: linear-gradient(90deg, var(--texto) 44%, var(--tinta) 44% 56%, var(--texto) 56%);
+  border: 0;
+  border-radius: 3px;
+}
+
+dialog {
+  width: min(460px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px);
+  padding: 24px;
+  color: var(--texto);
+  background: var(--carcasa);
+  border: 1px solid #7d7468;
+  border-radius: 10px;
+}
+
+dialog::backdrop { background: #100e0cb3; }
+
+dialog form, dialog .contenido {
+  display: grid;
+  gap: 18px;
+}
+
+.campo {
+  display: grid;
+  gap: 5px;
+}
+
+.acciones {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  justify-content: flex-end;
+}
+
+.acciones .aparte { margin-right: auto; }
+
+.nota { color: var(--apagado); }

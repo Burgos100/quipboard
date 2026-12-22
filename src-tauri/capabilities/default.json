@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Lo único que la ventana puede pedir, además de las órdenes propias.",
+  "windows": ["main"],
+  "permissions": ["core:default", "dialog:allow-open"]
+}

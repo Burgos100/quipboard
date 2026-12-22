@@ -1,0 +1,35 @@
+# Metebulla
+
+Botonera de sonidos (soundboard) para Windows 11. Inspirada en la categoría de Soundpad, con diseño, marca y código propios: no copiar su interfaz, nombre, textos ni recursos.
+
+**Habla y escribe en español**: respuestas, documentación, textos de la app y commits.
+
+## Estado
+
+**Fase 0 en curso.** El prototipo de consola está en `fase0/` (`cargo test --release`; `fase0 autoprueba` comprueba el audio real). Probado con un amigo en Discord: se oyen voz y sonido. Falta que el usuario pruebe 30 minutos seguidos, atajos en juegos y el chat de voz de un juego. Resultados y plan completo en `PLAN.md`: léelo antes de proponer cambios. 
+
+**Fase 1 en curso.** El motor está en `crates/motor`, sin interfaz. `cargo test -p motor` no necesita dispositivos. Con el cable real: `--example verificar` (envía un tono: **no usarlo si el usuario está en una llamada**) y `--example consola` (manual). `verificar` pasó; falta que el usuario desenchufe el USB con `consola`.
+
+**Fase 2 en curso.** App Tauri en `src-tauri/` (`biblioteca.rs` guarda, `main.rs` conecta con el motor) y ventana Svelte en `ui/`. `npm run tauri dev` la abre; `npm run build` debe ir antes de `cargo test --workspace`, que necesita `dist/`. Falta soltar archivos con el ratón, escuchar los volúmenes y el medidor de micrófono.
+
+Actualiza esta sección al cerrar cada fase.
+
+## Decisiones tomadas
+
+- **Sin APO propio por ahora.** Se usa VB-CABLE, instalado por el usuario desde la web oficial. No se incluye en el instalador.
+- La salida va detrás de la interfaz `SalidaAOtros`. El núcleo le entrega **solo los sonidos**; capturar y mezclar el micrófono es asunto de cada salida. Así un APO puede sustituir al cable.
+- Stack: Rust (audio y atajos), Tauri 2, Svelte + Vite. Audio con el crate `wasapi`, no `cpal`.
+- Formato interno: 48 kHz, estéreo, `f32`. Modo compartido, por eventos.
+- Datos en JSON + WAV en `%LOCALAPPDATA%`. Sin base de datos, nube ni telemetría.
+- Prioridad: Discord. El chat de voz de los juegos es deseable.
+- MVP = fases 0 a 4, incluida "guardar lo último que sonó". Recorte y rueda van en la 1.0.
+
+## Reglas
+
+- Hilos de audio: sin reservar memoria, sin bloqueos, sin disco, sin registro.
+- Captura del sistema: apagada por defecto, con indicador visible y solo en RAM hasta que el usuario pulse.
+- Nunca activar `DisableProtectedAudioDG` en PCs de usuarios.
+- Juegos: no inyectar, no leer su memoria, no simular teclas.
+- En `PLAN.md`, [V] es verificado y [S] supuesto. Al comprobar un [S], corrige el plan.
+- Pide permiso antes de instalar programas en el PC.
+- El repositorio es público: nada de datos personales. Van en `CLAUDE.local.md`, que no se sube.

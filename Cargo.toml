@@ -1,0 +1,14 @@
+[workspace]
+resolver = "3"
+members = ["crates/motor", "src-tauri"]
+# Prototipo de consola, independiente; se borra cuando la app lo reemplace.
+exclude = ["fase0"]
+
+# El audio en tiempo real no da abasto sin optimizar.
+[profile.dev]
+opt-level = 2
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

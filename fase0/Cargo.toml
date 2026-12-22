@@ -1,0 +1,25 @@
+[package]
+name = "fase0"
+version = "0.0.1"
+edition = "2024"
+publish = false
+
+[dependencies]
+hound = "3.5.1"
+rtrb = "0.4.1"
+rubato = "5.1.1"
+wasapi = "0.28.0"
+
+# La misma versión que usa wasapi por dentro.
+[dependencies.windows]
+version = "0.62.2"
+features = [
+    "Win32_Foundation",
+    "Win32_System_Performance",
+    "Win32_System_Threading",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_WindowsAndMessaging",
+]
+
+[profile.release]
+debug = 1

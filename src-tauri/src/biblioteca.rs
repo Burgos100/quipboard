@@ -1,0 +1,497 @@
+//! Sonidos, categorías y ajustes en disco. Perder la biblioteca del usuario es el peor fallo posible.
+
+use std::fs::{self, File};
+use std::io::Write;
+use std::path::{Path, PathBuf};
+
+use motor::HZ;
+use motor::importar::importar;
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+pub type Res<T> = Result<T, String>;
+
+const VERSION: u32 = 1;
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Color {
+    Mostaza,
+    Teja,
+    Musgo,
+    Petroleo,
+    Ciruela,
+    Arena,
+    Coral,
+    Hielo,
+}
+
+/// Orden en que se reparten a los sonidos nuevos: vecinos bien distintos.
+const REPARTO: [Color; 8] = [
+    Color::Teja,
+    Color::Arena,
+    Color::Petroleo,
+    Color::Mostaza,
+    Color::Ciruela,
+    Color::Hielo,
+    Color::Coral,
+    Color::Musgo,
+];
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Repetir {
+    #[default]
+    Reiniciar,
+    Superponer,
+    Detener,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct Sonido {
+    pub id: Uuid,
+    pub nombre: String,
+    pub color: Color,
+    pub categoria: Option<Uuid>,
+    pub duracion_ms: u32,
+    pub volumen_db: f32,
+    pub ganancia_normalizacion_db: f32,
+    pub normalizar: bool,
+    pub al_repetir: Repetir,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct Categoria {
+    pub id: Uuid,
+    pub nombre: String,
+}
+
+/// Lo que se puede cambiar de un sonido desde la ventana.
+#[derive(Deserialize)]
+pub struct Cambios {
+    nombre: String,
+    color: Color,
+    categoria: Option<Uuid>,
+    volumen_db: f32,
+    normalizar: bool,
+    al_repetir: Repetir,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+struct Datos {
+    version: u32,
+    categorias: Vec<Categoria>,
+    sonidos: Vec<Sonido>,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(default)]
+pub struct Ajustes {
+    /// Posición del deslizador, de 0 a 1.
+    pub volumen_mi: f32,
+    pub volumen_demas: f32,
+    pub microfono: Option<String>,
+    pub auriculares: Option<String>,
+    pub bandeja_explicada: bool,
+}
+
+impl Default for Ajustes {
+    fn default() -> Self {
+        Self {
+            volumen_mi: 0.6,
+            volumen_demas: 0.8,
+            microfono: None,
+            auriculares: None,
+            bandeja_explicada: false,
+        }
+    }
+}
+
+pub struct Biblioteca {
+    carpeta: PathBuf,
+    datos: Datos,
+    pub ajustes: Ajustes,
+    /// Algo que el usuario debe saber sobre lo que pasó al abrir.
+    pub aviso: Option<String>,
+    solo_lectura: bool,
+}
+
+// ---------- Archivos ----------
+
+enum Leido<T> {
+    Bien(T),
+    Falta,
+    Danado,
+}
+
+fn leer<T: DeserializeOwned>(ruta: &Path) -> Leido<T> {
+    match fs::read(ruta) {
+        Ok(b) => serde_json::from_slice(&b).map_or(Leido::Danado, Leido::Bien),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Leido::Falta,
+        Err(_) => Leido::Danado,
+    }
+}
+
+/// Escribe al lado y luego renombra: un corte de luz deja la versión anterior o la nueva, entera.
+fn guardar<T: Serialize>(ruta: &Path, valor: &T) -> Res<()> {
+    let hacer = || -> std::io::Result<()> {
+        let nuevo = ruta.with_extension("nuevo.json");
+        let mut f = File::create(&nuevo)?;
+        f.write_all(&serde_json::to_vec_pretty(valor)?)?;
+        f.sync_all()?;
+        drop(f);
+        if ruta.exists() {
+            fs::rename(ruta, ruta.with_extension("bak.json"))?;
+        }
+        fs::rename(&nuevo, ruta)
+    };
+    hacer().map_err(|e| format!("No se pudo guardar: {e}"))
+}
+
+fn escribir_wav(ruta: &Path, muestras: &[i16]) -> Res<()> {
+    let spec = hound::WavSpec {
+        channels: 2,
+        sample_rate: HZ as u32,
+        bits_per_sample: 16,
+        sample_format: hound::SampleFormat::Int,
+    };
+    let hacer = || -> hound::Result<()> {
+        let mut wav = hound::WavWriter::create(ruta, spec)?;
+        let mut w = wav.get_i16_writer(muestras.len() as u32);
+        muestras.iter().for_each(|m| w.write_sample(*m));
+        w.flush()?;
+        wav.finalize()
+    };
+    hacer().map_err(|e| format!("No se pudo guardar el sonido: {e}"))
+}
+
+fn nombre_valido(nombre: &str) -> Res<String> {
+    let nombre: String = nombre.trim().chars().take(60).collect();
+    if nombre.is_empty() { Err("Escribe un nombre.".into()) } else { Ok(nombre) }
+}
+
+// ---------- Biblioteca ----------
+
+impl Biblioteca {
+    pub fn abrir(carpeta: PathBuf) -> Res<Self> {
+        fs::create_dir_all(carpeta.join("sonidos"))
+            .map_err(|e| format!("No se pudo crear la carpeta de datos: {e}"))?;
+        let ruta = carpeta.join("biblioteca.json");
+        let copia = ruta.with_extension("bak.json");
+        let vacia = Datos { version: VERSION, categorias: vec![], sonidos: vec![] };
+        let mut aviso = None;
+        let datos = match leer::<Datos>(&ruta) {
+            Leido::Bien(d) => d,
+            principal => {
+                let danado = matches!(principal, Leido::Danado);
+                if danado {
+                    // Se aparta en vez de pisarla: quizá se pueda rescatar a mano.
+                    let apartada = carpeta.join(format!("biblioteca.danada-{}.json", Uuid::new_v4()));
+                    fs::rename(&ruta, apartada)
+                        .map_err(|e| format!("No se pudo leer la biblioteca: {e}"))?;
+                }
+                match leer::<Datos>(&copia) {
+                    Leido::Bien(d) => {
+                        aviso = Some(
+                            "La biblioteca estaba dañada. Se recuperó la copia anterior; puede \
+                             faltar tu último cambio."
+                                .into(),
+                        );
+                        d
+                    }
+                    Leido::Falta if !danado => vacia,
+                    _ => {
+                        aviso = Some(
+                            "La biblioteca estaba dañada y no se pudo recuperar. Tus audios siguen \
+                             en la carpeta «sonidos»."
+                                .into(),
+                        );
+                        vacia
+                    }
+                }
+            }
+        };
+        let solo_lectura = datos.version > VERSION;
+        if solo_lectura {
+            aviso = Some(
+                "Esta biblioteca es de una versión más nueva de Metebulla. Puedes usarla, pero los \
+                 cambios no se guardarán."
+                    .into(),
+            );
+        }
+        let ajustes = match leer(&carpeta.join("ajustes.json")) {
+            Leido::Bien(a) => a,
+            _ => Ajustes::default(),
+        };
+        Ok(Self { carpeta, datos, ajustes, aviso, solo_lectura })
+    }
+
+    pub fn sonidos(&self) -> &[Sonido] {
+        &self.datos.sonidos
+    }
+
+    pub fn categorias(&self) -> &[Categoria] {
+        &self.datos.categorias
+    }
+
+    pub fn sonido(&self, id: Uuid) -> Res<&Sonido> {
+        self.datos.sonidos.iter().find(|s| s.id == id).ok_or("Ese sonido ya no existe.".into())
+    }
+
+    pub fn ruta(&self, id: Uuid) -> PathBuf {
+        self.carpeta.join("sonidos").join(format!("{id}.wav"))
+    }
+
+    /// Aplica un cambio solo si queda guardado: la memoria y el disco nunca difieren.
+    fn cambiar(&mut self, f: impl FnOnce(&mut Datos) -> Res<()>) -> Res<()> {
+        if self.solo_lectura {
+            return Err("La biblioteca es de una versión más nueva; actualiza Metebulla.".into());
+        }
+        let mut nuevos = self.datos.clone();
+        f(&mut nuevos)?;
+        guardar(&self.carpeta.join("biblioteca.json"), &nuevos)?;
+        self.datos = nuevos;
+        Ok(())
+    }
+
+    pub fn guardar_ajustes(&self) -> Res<()> {
+        guardar(&self.carpeta.join("ajustes.json"), &self.ajustes)
+    }
+
+    /// Registra un audio ya preparado con `preparar`.
+    pub fn agregar(&mut self, nuevo: Preparado, categoria: Option<Uuid>) -> Res<()> {
+        let id = Uuid::new_v4();
+        let ruta = self.ruta(id);
+        let r = escribir_wav(&ruta, &nuevo.muestras).and_then(|()| {
+            self.cambiar(|d| {
+                d.sonidos.push(Sonido {
+                    id,
+                    nombre: nuevo.nombre,
+                    color: REPARTO[d.sonidos.len() % REPARTO.len()],
+                    categoria: categoria.filter(|c| d.categorias.iter().any(|x| x.id == *c)),
+                    duracion_ms: (nuevo.muestras.len() / 2 * 1_000 / HZ) as u32,
+                    volumen_db: 0.0,
+                    ganancia_normalizacion_db: nuevo.ganancia_db,
+                    normalizar: true,
+                    al_repetir: Repetir::default(),
+                });
+                Ok(())
+            })
+        });
+        if r.is_err() {
+            let _ = fs::remove_file(ruta);
+        }
+        r
+    }
+
+    pub fn editar(&mut self, id: Uuid, c: Cambios) -> Res<()> {
+        let nombre = nombre_valido(&c.nombre)?;
+        self.cambiar(|d| {
+            let categoria = c.categoria.filter(|c| d.categorias.iter().any(|x| x.id == *c));
+            let s = d
+                .sonidos
+                .iter_mut()
+                .find(|s| s.id == id)
+                .ok_or("Ese sonido ya no existe.")?;
+            s.nombre = nombre;
+            s.color = c.color;
+            s.categoria = categoria;
+            s.volumen_db = if c.volumen_db.is_finite() { c.volumen_db.clamp(-30.0, 12.0) } else { 0.0 };
+            s.normalizar = c.normalizar;
+            s.al_repetir = c.al_repetir;
+            Ok(())
+        })
+    }
+
+    /// Lo quita de la biblioteca y devuelve su archivo, con nombre reconocible, para la Papelera.
+    pub fn quitar(&mut self, id: Uuid) -> Res<Option<PathBuf>> {
+        let limpio: String = self
+            .sonido(id)?
+            .nombre
+            .chars()
+            .map(|c| if c.is_alphanumeric() || " -_".contains(c) { c } else { '_' })
+            .collect();
+        self.cambiar(|d| {
+            d.sonidos.retain(|s| s.id != id);
+            Ok(())
+        })?;
+        let original = self.ruta(id);
+        let legible = original.with_file_name(format!("{limpio} ({id}).wav"));
+        Ok(fs::rename(&original, &legible).is_ok().then_some(legible))
+    }
+
+    pub fn crear_categoria(&mut self, nombre: &str) -> Res<Uuid> {
+        let nombre = nombre_valido(nombre)?;
+        let id = Uuid::new_v4();
+        self.cambiar(|d| {
+            d.categorias.push(Categoria { id, nombre });
+            Ok(())
+        })?;
+        Ok(id)
+    }
+
+    pub fn renombrar_categoria(&mut self, id: Uuid, nombre: &str) -> Res<()> {
+        let nombre = nombre_valido(nombre)?;
+        self.cambiar(|d| {
+            let c = d.categorias.iter_mut().find(|c| c.id == id);
+            c.ok_or("Esa categoría ya no existe.")?.nombre = nombre;
+            Ok(())
+        })
+    }
+
+    /// Los sonidos de la categoría se conservan, sin categoría.
+    pub fn quitar_categoria(&mut self, id: Uuid) -> Res<()> {
+        self.cambiar(|d| {
+            d.categorias.retain(|c| c.id != id);
+            for s in d.sonidos.iter_mut().filter(|s| s.categoria == Some(id)) {
+                s.categoria = None;
+            }
+            Ok(())
+        })
+    }
+}
+
+pub fn leer_wav(ruta: &Path) -> Res<Vec<i16>> {
+    let hacer = || -> hound::Result<Vec<i16>> { hound::WavReader::open(ruta)?.samples().collect() };
+    hacer().map_err(|_| "Falta el archivo de este sonido. Elimínalo y vuelve a agregarlo.".into())
+}
+
+pub struct Preparado {
+    nombre: String,
+    muestras: Vec<i16>,
+    ganancia_db: f32,
+}
+
+/// Decodifica un archivo del usuario. Es lento: se hace sin bloquear la biblioteca.
+pub fn preparar(ruta: &Path) -> Res<Preparado> {
+    // Un archivo malicioso o roto puede hacer fallar al decodificador; no debe caer la app.
+    let importado = std::panic::catch_unwind(|| importar(ruta).map_err(|e| e.to_string()))
+        .map_err(|_| "El archivo está dañado.")??;
+    let nombre = ruta.file_stem().map(|n| n.to_string_lossy().replace('_', " ")).unwrap_or_default();
+    Ok(Preparado {
+        nombre: nombre_valido(&nombre).unwrap_or_else(|_| "Sin nombre".into()),
+        muestras: importado.muestras,
+        ganancia_db: importado.ganancia_db,
+    })
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    struct Carpeta(PathBuf);
+
+    impl Carpeta {
+        fn new() -> Self {
+            Self(std::env::temp_dir().join(format!("metebulla-{}", Uuid::new_v4())))
+        }
+        fn abrir(&self) -> Biblioteca {
+            Biblioteca::abrir(self.0.clone()).unwrap()
+        }
+        fn archivo(&self, n: &str) -> PathBuf {
+            self.0.join(n)
+        }
+    }
+
+    impl Drop for Carpeta {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn audio(nombre: &str) -> Preparado {
+        Preparado { nombre: nombre.into(), muestras: vec![100; HZ * 2], ganancia_db: -3.0 }
+    }
+
+    fn nombres(b: &Biblioteca) -> Vec<&str> {
+        b.sonidos().iter().map(|s| s.nombre.as_str()).collect()
+    }
+
+    #[test]
+    fn todo_sobrevive_a_un_cierre() {
+        let c = Carpeta::new();
+        let mut b = c.abrir();
+        let memes = b.crear_categoria("  Memes ").unwrap();
+        b.agregar(audio("Bocina"), Some(memes)).unwrap();
+        let id = b.sonidos()[0].id;
+        let cambios = r#"{"nombre":"Corneta","color":"hielo","categoria":null,"volumen_db":99,
+            "normalizar":false,"al_repetir":"detener"}"#;
+        b.editar(id, serde_json::from_str(cambios).unwrap()).unwrap();
+        b.ajustes.volumen_mi = 0.25;
+        b.guardar_ajustes().unwrap();
+
+        let b = c.abrir();
+        let s = b.sonido(id).unwrap();
+        assert_eq!((s.nombre.as_str(), s.color, s.volumen_db), ("Corneta", Color::Hielo, 12.0));
+        assert_eq!((s.duracion_ms, s.al_repetir, s.categoria), (1_000, Repetir::Detener, None));
+        assert_eq!(b.categorias()[0].nombre, "Memes");
+        assert_eq!(b.ajustes.volumen_mi, 0.25);
+        assert_eq!(leer_wav(&b.ruta(id)).unwrap(), vec![100; HZ * 2]);
+        assert!(b.aviso.is_none());
+    }
+
+    #[test]
+    fn una_biblioteca_danada_recupera_la_copia() {
+        let c = Carpeta::new();
+        let mut b = c.abrir();
+        b.agregar(audio("Uno"), None).unwrap();
+        b.agregar(audio("Dos"), None).unwrap();
+        fs::write(c.archivo("biblioteca.json"), "{ a medias").unwrap();
+        let b = c.abrir();
+        assert_eq!(nombres(&b), ["Uno"]);
+        assert!(b.aviso.is_some());
+    }
+
+    #[test]
+    fn cierre_entre_los_dos_renombrados() {
+        let c = Carpeta::new();
+        let mut b = c.abrir();
+        b.agregar(audio("Uno"), None).unwrap();
+        fs::rename(c.archivo("biblioteca.json"), c.archivo("biblioteca.bak.json")).unwrap();
+        assert_eq!(nombres(&c.abrir()), ["Uno"]);
+    }
+
+    #[test]
+    fn si_no_hay_rescate_no_se_pisa_lo_danado() {
+        let c = Carpeta::new();
+        c.abrir();
+        fs::write(c.archivo("biblioteca.json"), "roto").unwrap();
+        let mut b = c.abrir();
+        assert!(b.sonidos().is_empty() && b.aviso.is_some());
+        b.agregar(audio("Nuevo"), None).unwrap();
+        let apartadas = fs::read_dir(&c.0)
+            .unwrap()
+            .flatten()
+            .filter(|f| f.file_name().to_string_lossy().starts_with("biblioteca.danada"))
+            .filter(|f| fs::read_to_string(f.path()).unwrap() == "roto");
+        assert_eq!(apartadas.count(), 1);
+    }
+
+    #[test]
+    fn una_version_futura_no_se_toca() {
+        let c = Carpeta::new();
+        c.abrir();
+        let futura = r#"{"version":2,"categorias":[],"sonidos":[],"algo_nuevo":1}"#;
+        fs::write(c.archivo("biblioteca.json"), futura).unwrap();
+        let mut b = c.abrir();
+        assert!(b.agregar(audio("Uno"), None).is_err());
+        assert_eq!(fs::read_to_string(c.archivo("biblioteca.json")).unwrap(), futura);
+        assert_eq!(fs::read_dir(c.archivo("sonidos")).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn quitar_un_sonido_y_una_categoria() {
+        let c = Carpeta::new();
+        let mut b = c.abrir();
+        let cat = b.crear_categoria("Memes").unwrap();
+        b.agregar(audio("¿Qué? a/b"), Some(cat)).unwrap();
+        b.agregar(audio("Otro"), Some(cat)).unwrap();
+        b.quitar_categoria(cat).unwrap();
+        assert!(b.sonidos().iter().all(|s| s.categoria.is_none()));
+        let archivo = b.quitar(b.sonidos()[0].id).unwrap().unwrap();
+        assert!(archivo.file_name().unwrap().to_string_lossy().starts_with("_Qué_ a_b ("));
+        assert_eq!(nombres(&c.abrir()), ["Otro"]);
+        assert!(b.crear_categoria("   ").is_err());
+    }
+}
