@@ -14,7 +14,7 @@
   import Medidor from "./Medidor.svelte";
   import Panel, { type Seccion } from "./Panel.svelte";
   import Temas from "./Temas.svelte";
-  import { ESTADOS, plano, type Categoria, type Estado, type Fallo, type Sonido, type Vista } from "./tipos";
+  import { ESTADOS, plano, suenaMs, type Categoria, type Estado, type Fallo, type Sonido, type Vista } from "./tipos";
 
   let vista: Vista | undefined = $state();
   let estado: Estado = $state("en_vivo");
@@ -281,7 +281,7 @@
             {:else if s}
               <strong>{s.nombre}</strong>
               <span class="nota">
-                {duracion(s.duracion_ms)}{#if s.atajo}, atajo {nombreAtajo(s.atajo)}{vista?.ocupados.includes(s.atajo)
+                {duracion(suenaMs(s))}{#if s.atajo}, atajo {nombreAtajo(s.atajo)}{vista?.ocupados.includes(s.atajo)
                   ? " (lo está usando otro programa)" : ""}{/if}
               </span>
             {:else}<span class="nota">Pulsa un sonido para que lo oigan todos. El altavoz suena solo para ti.</span>{/if}

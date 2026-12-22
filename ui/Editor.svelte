@@ -2,7 +2,8 @@
   import { untrack } from "svelte";
   import Atajo from "./Atajo.svelte";
   import Emoji from "./Emoji.svelte";
-  import { COLORES, type Categoria, type Color, type Sonido } from "./tipos";
+  import Recorte from "./Recorte.svelte";
+  import { COLORES, segundos, suenaMs, type Categoria, type Color, type Sonido } from "./tipos";
 
   interface Props {
     sonido: Sonido;
@@ -17,6 +18,7 @@
   // Copia: cancelar no debe cambiar nada.
   let s = $state(untrack(() => ({ ...sonido })));
   let confirmando = $state(false);
+  let recortando = $state(false);
   let dialogo: HTMLDialogElement;
   $effect(() => dialogo.showModal());
 
@@ -77,6 +79,10 @@
         <Atajo etiqueta="Atajo" clave={s.id} atajo={s.atajo} alCambiar={(a) => (s.atajo = a)}
           ocupado={!!s.atajo && ocupados.includes(s.atajo)} />
       </div>
+      <div class="recorte">
+        <span>{s.recorte ? `Recortado: suena ${segundos(suenaMs(s))} de ${segundos(s.duracion_ms)}` : `Dura ${segundos(s.duracion_ms)}`}</span>
+        <button type="button" class="plano" disabled={s.perdido} onclick={() => (recortando = true)}>Recortar…</button>
+      </div>
       <label class="campo">
         <span>Volumen propio: {s.volumen_db > 0 ? "+" : ""}{s.volumen_db} dB</span>
         <input type="range" min="-30" max="12" step="1" bind:value={s.volumen_db} />
@@ -102,7 +108,13 @@
   {/if}
 </dialog>
 
+{#if recortando}
+  <Recorte sonido={s} alElegir={(r) => (s.recorte = r)} alCerrar={() => (recortando = false)} />
+{/if}
+
 <style>
+  .recorte { display: flex; gap: 14px; align-items: center; justify-content: space-between; }
+
   .cabeza { display: grid; grid-template-columns: 1fr 110px; gap: 14px; }
 
   .imagen { display: flex; gap: 8px; align-items: center; justify-content: center; }

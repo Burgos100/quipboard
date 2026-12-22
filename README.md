@@ -14,6 +14,7 @@ Botonera de sonidos para Windows 11. El nombre junta *quip* (ocurrencia) y *clip
 - Volumen separado para ti y para los demás.
 - Empareja el volumen de todos los sonidos y evita los picos que revientan oídos.
 - Atajos de teclado globales, uno por sonido, que eliges tú. Avisa si otro programa ya usa esa combinación.
+- Recorta un sonido viendo su onda. El original se conserva entero, así que siempre puedes deshacerlo.
 - Rueda de sonidos: mantén una tecla, mueve el ratón hacia uno de tus ocho primeros favoritos y suelta. Se activa en Ajustes.
 - Guarda como botón los últimos 10 segundos de lo que sonó en el PC. Viene apagado, vive en memoria y nada llega al disco hasta que lo pides.
 - Medidor de tu micrófono.

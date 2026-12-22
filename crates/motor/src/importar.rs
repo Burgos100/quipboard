@@ -172,6 +172,12 @@ fn remuestrear(estereo: Vec<f32>, hz: usize) -> Res<Vec<f32>> {
     Ok(datos)
 }
 
+/// La ganancia de volumen parejo de un trozo de un audio ya importado.
+pub fn ganancia_de(muestras: &[i16]) -> Res<f32> {
+    let estereo: Vec<f32> = muestras.iter().map(|m| f32::from(*m) / 32_768.0).collect();
+    Ok(ganancia(&estereo)? as f32)
+}
+
 /// Decibelios que hay que sumar para llegar a `SONORIDAD`.
 fn ganancia(estereo: &[f32]) -> Res<f64> {
     let frames = estereo.len() / 2;

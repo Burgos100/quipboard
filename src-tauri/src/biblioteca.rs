@@ -5,7 +5,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use motor::HZ;
-use motor::importar::{Importado, importar, importar_datos};
+use motor::importar::{Importado, ganancia_de, importar, importar_datos};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -13,6 +13,11 @@ use uuid::Uuid;
 pub type Res<T> = Result<T, String>;
 
 const VERSION: u32 = 1;
+
+/// Desde y hasta dónde suena, en milisegundos.
+pub type Recorte = (u32, u32);
+/// Un trozo más corto casi no se oye.
+const RECORTE_MINIMO_MS: u32 = 100;
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -69,6 +74,15 @@ pub struct Sonido {
     /// Número del sonido en Discord, para no agregarlo dos veces.
     #[serde(default)]
     pub discord: Option<String>,
+    /// El archivo se guarda entero: el recorte siempre se puede deshacer.
+    #[serde(default)]
+    pub recorte: Option<Recorte>,
+}
+
+impl Sonido {
+    pub fn suena_ms(&self) -> u32 {
+        self.recorte.map_or(self.duracion_ms, |(desde, hasta)| hasta.saturating_sub(desde))
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -93,6 +107,8 @@ pub struct Cambios {
     emoji: Option<String>,
     #[serde(default)]
     favorito: bool,
+    #[serde(default)]
+    recorte: Option<Recorte>,
 }
 
 /// Lo que se sabe de un sonido elegido en la pantalla de Discord.
@@ -382,6 +398,7 @@ impl Biblioteca {
                     emoji: None,
                     favorito: false,
                     discord: None,
+                    recorte: None,
                 };
                 completar(d, &mut s);
                 d.sonidos.push(s);
@@ -396,6 +413,14 @@ impl Biblioteca {
 
     pub fn editar(&mut self, id: Uuid, c: Cambios) -> Res<()> {
         let nombre = nombre_valido(&c.nombre)?;
+        let actual = self.sonido(id)?;
+        let recorte = recorte_valido(c.recorte, actual.duracion_ms);
+        // El volumen parejo se mide sobre lo que de verdad suena.
+        let ganancia_db = if recorte == actual.recorte {
+            actual.ganancia_normalizacion_db
+        } else {
+            ganancia_de(&leer_sonido(&self.ruta(id), recorte)?).map_err(|e| e.to_string())?
+        };
         self.cambiar(|d| {
             let categoria = c.categoria.filter(|c| d.categorias.iter().any(|x| x.id == *c));
             let s = d
@@ -412,6 +437,8 @@ impl Biblioteca {
             s.atajo = c.atajo;
             s.emoji = emoji_valido(c.emoji);
             s.favorito = c.favorito;
+            s.recorte = recorte;
+            s.ganancia_normalizacion_db = ganancia_db;
             Ok(())
         })
     }
@@ -464,9 +491,49 @@ impl Biblioteca {
     }
 }
 
-pub fn leer_wav(ruta: &Path) -> Res<Vec<i16>> {
+fn leer_wav(ruta: &Path) -> Res<Vec<i16>> {
     let hacer = || -> hound::Result<Vec<i16>> { hound::WavReader::open(ruta)?.samples().collect() };
     hacer().map_err(|_| "Falta el archivo de este sonido. Elimínalo y vuelve a agregarlo.".into())
+}
+
+/// `None` si abarca todo el sonido.
+pub fn recorte_valido(r: Option<Recorte>, duracion_ms: u32) -> Option<Recorte> {
+    let (desde, hasta) = r?;
+    let desde = desde.min(duracion_ms.saturating_sub(RECORTE_MINIMO_MS));
+    let hasta = hasta.clamp((desde + RECORTE_MINIMO_MS).min(duracion_ms), duracion_ms);
+    (desde > 0 || hasta < duracion_ms).then_some((desde, hasta))
+}
+
+/// Lo que se oye: el trozo elegido, con los bordes suavizados para que el corte no haga clic.
+pub fn leer_sonido(ruta: &Path, recorte: Option<Recorte>) -> Res<Vec<i16>> {
+    let mut muestras = leer_wav(ruta)?;
+    let Some((desde, hasta)) = recorte else { return Ok(muestras) };
+    let en = |ms: u32| ((ms as usize * HZ / 1_000) * 2).min(muestras.len());
+    let (desde, hasta) = (en(desde), en(hasta));
+    muestras.truncate(hasta);
+    muestras.drain(..desde.min(hasta));
+    let borde = (HZ / 200).min(muestras.len() / 4);
+    for i in 0..borde {
+        let g = i as f32 / borde as f32;
+        let fin = muestras.len() - 1 - i * 2;
+        for m in [i * 2, i * 2 + 1, fin, fin - 1] {
+            muestras[m] = (f32::from(muestras[m]) * g) as i16;
+        }
+    }
+    Ok(muestras)
+}
+
+/// El pico de cada columna, de 0 a 255; el más alto del sonido llena el alto.
+pub fn onda(ruta: &Path, columnas: usize) -> Res<Vec<u8>> {
+    let muestras = leer_wav(ruta)?;
+    let picos: Vec<u16> = (0..columnas)
+        .map(|c| {
+            let tramo = c * muestras.len() / columnas..(c + 1) * muestras.len() / columnas;
+            muestras[tramo].iter().map(|m| m.unsigned_abs()).max().unwrap_or(0)
+        })
+        .collect();
+    let mayor = u32::from(picos.iter().copied().max().unwrap_or(0).max(1));
+    Ok(picos.into_iter().map(|p| (u32::from(p) * 255 / mayor) as u8).collect())
 }
 
 pub struct Preparado {
@@ -561,6 +628,44 @@ mod pruebas {
     }
 
     #[test]
+    fn el_recorte_se_puede_deshacer() {
+        let c = Carpeta::new();
+        let mut b = c.abrir();
+        // Medio segundo casi mudo y medio segundo fuerte.
+        let muestras: Vec<i16> = (0..HZ * 2)
+            .map(|i| if i < HZ { 10 } else if i / 2 % 48 < 24 { 9_000 } else { -9_000 })
+            .collect();
+        let entero = ganancia_de(&muestras).unwrap();
+        let id = b
+            .agregar(Preparado { nombre: "Uno".into(), muestras, ganancia_db: entero }, None)
+            .unwrap();
+        assert_eq!(onda(&b.ruta(id), 2).unwrap(), [0, 255]);
+        let editar = |b: &mut Biblioteca, recorte: &str| {
+            let cambios = format!(
+                r#"{{"nombre":"Uno","color":"hielo","categoria":null,"volumen_db":0,"normalizar":true,
+                "al_repetir":"detener","atajo":null,"emoji":null,"recorte":{recorte}}}"#
+            );
+            b.editar(id, serde_json::from_str(&cambios).unwrap()).unwrap();
+            b.sonido(id).unwrap().clone()
+        };
+        let s = editar(&mut b, "[500,750]");
+        assert_eq!((s.recorte, s.suena_ms(), s.duracion_ms), (Some((500, 750)), 250, 1_000));
+        let trozo = leer_sonido(&b.ruta(id), s.recorte).unwrap();
+        assert_eq!(trozo.len(), HZ / 2);
+        assert_eq!((trozo[0], trozo[trozo.len() - 1], trozo[HZ / 4].abs()), (0, 0, 9_000));
+
+        // La parte casi muda necesita subir mucho más que el sonido entero.
+        assert!(editar(&mut b, "[0,400]").ganancia_normalizacion_db > entero + 6.0);
+        assert_eq!(editar(&mut b, "[990,20]").recorte, Some((900, 1_000)));
+        assert_eq!(editar(&mut b, "[0,5000]").recorte, None);
+        let s = editar(&mut b, "null");
+        assert_eq!((s.suena_ms(), s.ganancia_normalizacion_db), (1_000, entero));
+        assert_eq!(leer_sonido(&b.ruta(id), None).unwrap().len(), HZ * 2);
+        // Más corto que el mínimo: no hay nada que recortar.
+        assert_eq!(recorte_valido(Some((10, 20)), 50), None);
+    }
+
+    #[test]
     fn abre_una_biblioteca_anterior() {
         let c = Carpeta::new();
         let mut b = c.abrir();
@@ -568,7 +673,7 @@ mod pruebas {
         b.agregar(audio("Uno"), None).unwrap();
         let ruta = c.archivo("biblioteca.json");
         let mut v: serde_json::Value = serde_json::from_slice(&fs::read(&ruta).unwrap()).unwrap();
-        for campo in ["atajo", "emoji", "favorito", "discord"] {
+        for campo in ["atajo", "emoji", "favorito", "discord", "recorte"] {
             v["sonidos"][0].as_object_mut().unwrap().remove(campo).unwrap();
         }
         v["categorias"][0].as_object_mut().unwrap().remove("icono").unwrap();

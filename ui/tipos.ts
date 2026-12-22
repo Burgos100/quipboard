@@ -30,6 +30,8 @@ export interface Sonido {
   favorito: boolean;
   /** Su número en Discord, si vino de ahí. */
   discord: string | null;
+  /** Desde y hasta dónde suena, en milisegundos. */
+  recorte: [number, number] | null;
   perdido: boolean;
 }
 
@@ -60,6 +62,11 @@ export interface Vista {
   /** Atajos asignados que otro programa tiene tomados. */
   ocupados: string[];
 }
+
+export const suenaMs = (s: Sonido) => (s.recorte ? s.recorte[1] - s.recorte[0] : s.duracion_ms);
+
+export const segundos = (ms: number) =>
+  `${(ms / 1000).toLocaleString("es", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} s`;
 
 /** Para buscar sin que importen tildes ni mayúsculas. */
 export const plano = (t: string) => t.normalize("NFKD").replace(/\p{M}/gu, "").trim().toLowerCase();

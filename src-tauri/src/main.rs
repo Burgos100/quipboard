@@ -9,11 +9,11 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use biblioteca::{
-    Ajustes, Atajo, Biblioteca, Cambios, Categoria, DeDiscord, Preparado, Repetir, Res, Sonido, decodificar, leer_wav,
-    preparar,
+    Ajustes, Atajo, Biblioteca, Cambios, Categoria, DeDiscord, Preparado, Recorte, Repetir, Res, Sonido, decodificar, leer_sonido,
+    onda, preparar, recorte_valido,
 };
 use motor::captura::Captura;
-use motor::importar::db_a_lineal;
+use motor::importar::{db_a_lineal, ganancia_de};
 use motor::mezclador::Sonido as Audio;
 use motor::prueba::{self, campana};
 use motor::salida::{EstadoSalida, Monitor, SalidaCable};
@@ -177,7 +177,7 @@ fn reproducir(ventana: &AppHandle, id: Uuid) -> Res<()> {
     };
     let mut motor = tomar(&app.motor);
     motor.sonar(&audio, repetir);
-    let ms = if motor.progreso(id.as_u128()).is_some() { datos.duracion_ms } else { 0 };
+    let ms = if motor.progreso(id.as_u128()).is_some() { datos.suena_ms() } else { 0 };
     let _ = ventana.emit("suena", Suena { id, ms });
     Ok(())
 }
@@ -191,7 +191,7 @@ fn cargar(cache: &mut Vec<Arc<Audio>>, s: &Sonido, ruta: &Path) -> Res<Arc<Audio
     let normalizacion = if s.normalizar { s.ganancia_normalizacion_db } else { 0.0 };
     let audio = Arc::new(Audio {
         id: s.id.as_u128(),
-        muestras: leer_wav(ruta)?,
+        muestras: leer_sonido(ruta, s.recorte)?,
         ganancia: db_a_lineal(normalizacion + s.volumen_db),
     });
     cache.push(audio.clone());
@@ -218,6 +218,30 @@ fn oir_para_mi(app: State<Quipboard>, id: Uuid) -> Res<()> {
     let audio = cargar(&mut tomar(&app.cache), &datos, &ruta)?;
     oir(&app, audio.muestras.clone(), audio.ganancia);
     Ok(())
+}
+
+#[tauri::command(async)]
+fn onda_de(app: State<Quipboard>, id: Uuid, columnas: usize) -> Res<Vec<u8>> {
+    let ruta = tomar(&app.biblioteca).ruta(id);
+    onda(&ruta, columnas.clamp(1, 2_000))
+}
+
+/// Un recorte que todavía no se guarda, tal como quedaría.
+#[tauri::command(async)]
+fn oir_recorte(app: State<Quipboard>, id: Uuid, recorte: Recorte) -> Res<()> {
+    let (s, ruta) = {
+        let b = tomar(&app.biblioteca);
+        (b.sonido(id)?.clone(), b.ruta(id))
+    };
+    let muestras = leer_sonido(&ruta, recorte_valido(Some(recorte), s.duracion_ms))?;
+    let pareja = if s.normalizar { ganancia_de(&muestras).map_err(|e| e.to_string())? } else { 0.0 };
+    oir(&app, muestras, db_a_lineal(pareja + s.volumen_db));
+    Ok(())
+}
+
+#[tauri::command(async)]
+fn dejar_de_oir(app: State<Quipboard>) {
+    tomar(&app.motor).detener(0);
 }
 
 // La ventana descarga el audio: solo tiene permiso para conectarse al servidor de audios de Discord.
@@ -770,6 +794,9 @@ fn main() {
             nivel_microfono,
             sonar,
             oir_para_mi,
+            onda_de,
+            oir_recorte,
+            dejar_de_oir,
             oir_de_discord,
             agregar_de_discord,
             cortar_todo,

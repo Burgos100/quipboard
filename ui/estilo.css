@@ -167,7 +167,7 @@ dialog::backdrop { background: #000a; }
 
 dialog form, dialog .contenido {
   display: grid;
-  gap: 18px;
+  gap: 15px;
 }
 
 .campo {

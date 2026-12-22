@@ -28,7 +28,7 @@ Botonera de sonidos para Windows 11. Plan redactado el 21-12-2026.
 | Volumen parejo (normalización + limitador) | x | | |
 | Primer arranque guiado con VB-CABLE | x | | |
 | **Guardar lo último que sonó (10 s)** | x | | |
-| Recorte con forma de onda | | x | |
+| Recorte con forma de onda (hecho) | | x | |
 | Rueda de sonidos (hecha y probada por el usuario) | | x | |
 | Instalador público firmado | | x | |
 | Pulsar por ti la tecla de "pulsar para hablar" | | | por decidir (sección 16) |
@@ -130,6 +130,8 @@ Base de estos pasos:
 │  Volumen ────●───   Atajo [ Num5 ]     [ Cancelar ][ Guardar ]│
 └──────────────────────────────────────────────────────────────┘
 ```
+
+Hecho en `ui/Recorte.svelte`, desde «Editar sonido». El campo es `recorte: [desde, hasta]` en milisegundos, y el volumen parejo se vuelve a medir sobre el trozo.
 
 El recorte **no destruye** el audio: solo guarda inicio y fin. "Escuchar" suena únicamente en tus auriculares.
 
