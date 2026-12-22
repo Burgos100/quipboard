@@ -46,6 +46,21 @@ pub(crate) fn cable() -> Option<Dispositivo> {
     listar(Direction::Render).ok()?.into_iter().find(|d| d.es_cable() && !d.nombre.contains("16"))
 }
 
+/// El extremo del cable que se elige en Discord.
+pub(crate) fn cable_como_microfono() -> Option<Dispositivo> {
+    listar(Direction::Capture).ok()?.into_iter().find(|d| d.es_cable() && !d.nombre.contains("16"))
+}
+
+/// Están los dos extremos de VB-CABLE.
+pub fn hay_cable() -> bool {
+    cable().is_some() && cable_como_microfono().is_some()
+}
+
+/// Al instalarse, el cable puede quedar como altavoz de Windows, y el PC se queda mudo.
+pub fn el_altavoz_es_el_cable() -> bool {
+    predeterminado(Direction::Render).is_some_and(|d| d.es_cable())
+}
+
 /// El micrófono pedido o, si no se pidió ninguno, el predeterminado.
 /// Si el pedido no está, nada: hablar por otro micrófono sin avisar sería una mala sorpresa.
 pub(crate) fn elegir_microfono(pedido: Option<&str>) -> Option<Dispositivo> {

@@ -10,15 +10,18 @@ use biblioteca::{Ajustes, Biblioteca, Cambios, Categoria, Preparado, Repetir, Re
 use motor::captura::Captura;
 use motor::importar::db_a_lineal;
 use motor::mezclador::Sonido as Audio;
+use motor::prueba::{self, campana};
 use motor::salida::{EstadoSalida, Monitor, SalidaCable};
 use motor::{AlRepetir, Motor, dispositivos, iniciar_com};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, State, WindowEvent, Wry};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 use uuid::Uuid;
 use windows::Win32::System::SystemInformation::GetLocalTime;
+use windows::Win32::UI::Shell::ShellExecuteW;
+use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
 /// Memoria máxima para sonidos ya leídos.
 const CACHE: usize = 64 * 1024 * 1024;
@@ -33,6 +36,8 @@ struct Quipboard {
     ocupados: Mutex<Vec<String>>,
     /// Un registro de atajos a la vez. El hilo de la ventana nunca debe esperarlo: registrar lo usa.
     registro: Mutex<()>,
+    /// Lo grabado en la prueba de la guía, para poder escucharlo.
+    grabacion: Mutex<Option<Arc<Audio>>>,
 }
 
 /// Opción de la bandeja que solo se puede usar con la captura activa.
@@ -448,6 +453,98 @@ fn guardar_lo_ultimo(app: &AppHandle) -> Res<()> {
     Ok(())
 }
 
+// ---------- Guía de primer arranque ----------
+
+#[derive(Serialize)]
+struct Cable {
+    instalado: bool,
+    es_altavoz: bool,
+}
+
+#[tauri::command(async)]
+fn estado_cable() -> Cable {
+    let _ = iniciar_com();
+    Cable { instalado: dispositivos::hay_cable(), es_altavoz: dispositivos::el_altavoz_es_el_cable() }
+}
+
+/// Se guarda en cada paso: instalar el cable obliga a reiniciar el PC.
+#[tauri::command(async)]
+fn guardar_paso(app: State<Quipboard>, paso: u8) -> Res<()> {
+    let mut b = tomar(&app.biblioteca);
+    b.ajustes.guia = paso;
+    b.guardar_ajustes()
+}
+
+#[tauri::command(async)]
+fn probar_auriculares(app: State<Quipboard>) {
+    tomar(&app.motor).sonar_para_mi(&Arc::new(campana()));
+}
+
+#[derive(Serialize)]
+struct Prueba {
+    voz: bool,
+    sonido: bool,
+}
+
+/// Graba unos segundos de CABLE Output mientras el usuario habla y suena una campana.
+#[tauri::command(async)]
+fn prueba_completa(app: State<Quipboard>) -> Res<Prueba> {
+    let grabando = std::thread::spawn(|| {
+        let _ = iniciar_com();
+        prueba::grabar().map_err(|e| e.to_string())
+    });
+    std::thread::sleep(prueba::HABLAR);
+    tomar(&app.motor).sonar(&Arc::new(campana()), AlRepetir::Reiniciar);
+    let audio = grabando.join().map_err(|_| "La grabación de prueba falló.")??;
+    let volumen = tomar(&app.biblioteca).ajustes.volumen_demas.powi(2);
+    let r = prueba::analizar(&audio, volumen);
+    let muestras = audio.iter().map(|m| (m.clamp(-1.0, 1.0) * 32_767.0) as i16).collect();
+    *tomar(&app.grabacion) = Some(Arc::new(Audio { id: 0, muestras, ganancia: 1.0 }));
+    Ok(Prueba { voz: r.voz, sonido: r.sonido })
+}
+
+#[tauri::command(async)]
+fn oir_prueba(app: State<Quipboard>) {
+    if let Some(audio) = &*tomar(&app.grabacion) {
+        tomar(&app.motor).sonar_para_mi(audio);
+    }
+}
+
+/// Lista cerrada: la ventana no puede abrir cualquier cosa.
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Enlace {
+    VbCable,
+    SonidoWindows,
+    PermisoMicrofono,
+    Licencias,
+}
+
+#[tauri::command(async)]
+fn abrir_enlace(app: AppHandle, enlace: Enlace) -> Res<()> {
+    let destino = match enlace {
+        Enlace::VbCable => "https://vb-audio.com/Cable/".into(),
+        Enlace::SonidoWindows => "ms-settings:sound".into(),
+        Enlace::PermisoMicrofono => "ms-settings:privacy-microphone".into(),
+        Enlace::Licencias => app
+            .path()
+            .resolve("licencias.txt", tauri::path::BaseDirectory::Resource)
+            .map_err(|e| e.to_string())?
+            .to_string_lossy()
+            // Windows no abre rutas con este prefijo.
+            .trim_start_matches(r"\\?\")
+            .to_string(),
+    };
+    let destino: String = destino;
+    let _ = iniciar_com();
+    let ruta = windows::core::HSTRING::from(destino);
+    // SAFETY: `ruta` vive durante la llamada. Un resultado de 32 o menos es un error.
+    let r = unsafe {
+        ShellExecuteW(None, windows::core::w!("open"), &ruta, None, None, SW_SHOWNORMAL)
+    };
+    if r.0 as usize > 32 { Ok(()) } else { Err(format!("Windows no pudo abrir {ruta}")) }
+}
+
 // ---------- Arranque ----------
 
 fn mostrar(app: &AppHandle) {
@@ -557,6 +654,7 @@ fn main() {
                 captura: Mutex::default(),
                 ocupados: Mutex::default(),
                 registro: Mutex::default(),
+                grabacion: Mutex::default(),
             });
             bandeja(app)?;
             vigilar_estado(app.handle().clone());
@@ -593,6 +691,12 @@ fn main() {
             atajos_generales,
             activar_captura,
             guardar_ultimo,
+            estado_cable,
+            guardar_paso,
+            probar_auriculares,
+            prueba_completa,
+            oir_prueba,
+            abrir_enlace,
             ocultar
         ])
         .run(tauri::generate_context!())

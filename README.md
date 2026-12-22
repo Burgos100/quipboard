@@ -2,7 +2,7 @@
 
 Botonera de sonidos para Windows 11. El nombre junta *quip* (ocurrencia) y *clipboard* (portapapeles). Pulsas un botón y el sonido se oye en tus audífonos y en el chat de voz, mezclado con tu micrófono.
 
-> **En desarrollo.** Ya funcionan los botones, los atajos y «guardar lo último». Faltan el instalador, el asistente del primer arranque y probar los atajos en más juegos. El plan completo está en [PLAN.md](PLAN.md).
+> **En desarrollo.** Ya funcionan los botones, los atajos y «guardar lo último». Falta probarla más tiempo y en más juegos. El plan completo está en [PLAN.md](PLAN.md).
 
 ![Ventana de Quipboard con botones de colores, uno sonando](docs/botonera.png)
 
@@ -20,18 +20,18 @@ Botonera de sonidos para Windows 11. El nombre junta *quip* (ocurrencia) y *clip
 
 ## Cómo usarla
 
-Todavía no hay instalador; hay que compilarla.
+Hace falta [VB-CABLE](https://vb-audio.com/Cable/), una app gratuita (donationware) de VB-Audio; si te sirve, considera donarles. Al abrir Quipboard por primera vez, una guía te lleva a instalarlo y comprueba tu micrófono, tus audífonos y lo que oyen los demás.
 
-1. Instala [VB-CABLE](https://vb-audio.com/Cable/) y reinicia. Es una app gratuita (donationware) de VB-Audio; si te sirve, considera donarles.
-2. Instala [Rust](https://rustup.rs), [Node.js](https://nodejs.org) y las [herramientas de C++ de Microsoft](https://v2.tauri.app/start/prerequisites/).
-3. En la carpeta del proyecto:
+Para crear el instalador necesitas [Rust](https://rustup.rs), [Node.js](https://nodejs.org) y las [herramientas de C++ de Microsoft](https://v2.tauri.app/start/prerequisites/):
 
-   ```powershell
-   npm install
-   npm run tauri dev
-   ```
+```powershell
+npm install
+npm run instalador
+```
 
-4. En Discord o en el juego, elige **CABLE Output** como micrófono.
+Queda en `target\release\bundle\nsis`. Se instala solo para tu usuario y no pide administrador. No está firmado, así que Windows puede mostrar un aviso. Al desinstalar se conservan tus sonidos, salvo que marques borrarlos.
+
+Para probarla sin instalar: `npm run tauri dev`.
 
 **Mientras uses CABLE Output, Quipboard debe estar abierta**: tu voz pasa por ella. Al dejar de usarla, vuelve a elegir tu micrófono de siempre.
 
@@ -58,6 +58,6 @@ npm test                 # reglas de los atajos
 
 ## Licencia
 
-[MIT](LICENSE). Las tipografías Barlow y Barlow Condensed usan la licencia SIL Open Font 1.1.
+[MIT](LICENSE). Las tipografías Barlow y Barlow Condensed usan la licencia SIL Open Font 1.1. Las de todos los componentes están en [licencias.txt](src-tauri/licencias.txt) y en Ajustes, dentro de la app.
 
 No tiene relación con VB-Audio ni con Discord. No hay garantía de que los juegos con anti-cheat acepten este tipo de programas.

@@ -7,6 +7,7 @@
   import Ajustes from "./Ajustes.svelte";
   import Boton from "./Boton.svelte";
   import Editor from "./Editor.svelte";
+  import Guia, { PASOS } from "./Guia.svelte";
   import Medidor from "./Medidor.svelte";
   import { ESTADOS, type Categoria, type Estado, type Fallo, type Sonido, type Vista } from "./tipos";
 
@@ -19,6 +20,7 @@
   let verAjustes = $state(false);
   let verBandeja = $state(false);
   let verCaptura = $state(false);
+  let verGuia = $state(false);
   let nivel = $state(0);
   /** La página no se entera por sí sola de que su ventana está escondida. */
   let visible = true;
@@ -120,7 +122,10 @@
   const editarCategoria = (c: Categoria) => (categoriaAbierta = { ...c });
 
   cargar()
-    .then(() => vista?.aviso && avisar(vista.aviso))
+    .then(() => {
+      if (vista?.aviso) avisar(vista.aviso);
+      verGuia = !!vista && vista.ajustes.guia < PASOS;
+    })
     .catch(avisar);
   listen<Estado>("estado", (e) => (estado = e.payload));
   invoke<Estado>("estado").then((e) => (estado = e));
@@ -255,6 +260,10 @@
 
 {#if verAjustes && vista}
   <Ajustes ajustes={vista.ajustes} ocupados={vista.ocupados} {estado} {nivel} alCapturar={capturar}
+    alRepetirGuia={() => {
+      verAjustes = false;
+      verGuia = true;
+    }}
     alFallar={avisar} alCerrar={() => (verAjustes = false)} />
 {/if}
 
@@ -281,6 +290,10 @@
       </div>
     </form>
   </dialog>
+{/if}
+
+{#if verGuia && vista}
+  <Guia ajustes={vista.ajustes} {nivel} alFallar={avisar} alCerrar={() => (verGuia = false)} />
 {/if}
 
 {#if verCaptura}

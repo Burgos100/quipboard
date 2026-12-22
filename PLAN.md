@@ -622,9 +622,9 @@ Programa de consola, sin interfaz.
 - [ ] Un sonido se dispara dentro del juego y tarda ≤ 50 ms en oírse en los auriculares.
 - [x] Un atajo ocupado se rechaza con un mensaje claro.
 - [ ] Una persona que no conoce el proyecto, con un PC sin VB-CABLE, termina el asistente **sin ayuda**.
-- [ ] La prueba del paso 5 detecta voz ausente, sonido ausente y todo correcto.
+- [x] La prueba completa detecta voz ausente, sonido ausente y todo correcto. (Con el cable real, 4 de 4 campanas; las ausencias, con audio sintético.)
 
-**Estado (21-12-2026):** atajos modificables por sonido, para cortar todo y para guardar lo último. Ninguno viene asignado, para no quitarle teclas a otro programa. Se rechazan los ya usados, los que escriben símbolos con AltGr y las teclas sueltas de escribir. Si otro programa toma uno antes de abrir, el botón dice «Atajo ocupado». Faltan el asistente y probar en juegos. Con Mayús o Ctrl pulsados, un atajo simple no se dispara: sin resolver.
+**Estado (21-12-2026):** atajos modificables por sonido, para cortar todo y para guardar lo último. Ninguno viene asignado, para no quitarle teclas a otro programa. Se rechazan los ya usados, los que escriben símbolos con AltGr y las teclas sueltas de escribir. Si otro programa toma uno antes de abrir, el botón dice «Atajo ocupado». La guía tiene 5 pasos en vez de 7: el aviso del altavoz va con los audífonos, y la captura se explica al activarla. Falta que la pruebe alguien sin VB-CABLE, y los atajos en juegos. Con Mayús o Ctrl pulsados, un atajo simple no se dispara: sin resolver.
 
 ### Fase 4: guardar lo último → **MVP 0.1**
 
@@ -636,7 +636,7 @@ Programa de consola, sin interfaz.
 - [x] No se escribe audio en disco sin pulsar la tecla. (Por diseño: la captura no recibe ninguna ruta.)
 - [ ] 2 horas de partida real con amigos, sin cortes ni memoria creciente.
 
-**Estado (21-12-2026):** captura en `crates/motor/src/captura.rs`; se activa con una explicación previa y se apaga desde Ajustes o la bandeja. En la bandeja, con ella activa: 0,09 % de CPU y 185 MB (16 MB propios). Faltan el instalador y las 2 horas de partida real.
+**Estado (21-12-2026):** captura en `crates/motor/src/captura.rs`; se activa con una explicación previa y se apaga desde Ajustes o la bandeja. En la bandeja, con ella activa: 0,09 % de CPU y 185 MB (16 MB propios). Instalador NSIS sin firma con `npm run instalador`. Faltan las 2 horas de partida real.
 
 ### Fase 5: recorte
 

@@ -1,43 +1,30 @@
 <script lang="ts">
   import { invoke } from "@tauri-apps/api/core";
-  import { untrack } from "svelte";
   import Atajo from "./Atajo.svelte";
   import Medidor from "./Medidor.svelte";
-  import { ESTADOS, type Ajustes, type Dispositivo, type Estado } from "./tipos";
+  import Selector from "./Selector.svelte";
+  import { ESTADOS, type Ajustes, type Estado } from "./tipos";
 
   interface Props {
     ajustes: Ajustes;
     ocupados: string[];
     estado: Estado;
     nivel: number;
+    alRepetirGuia: () => void;
     alCapturar: (activa: boolean) => void;
     alFallar: (e: unknown) => void;
     alCerrar: () => void;
   }
-  const { ajustes, ocupados, estado, nivel, alCapturar, alFallar, alCerrar }: Props = $props();
+  const { ajustes, ocupados, estado, nivel, alRepetirGuia, alCapturar, alFallar, alCerrar }: Props = $props();
 
-  let microfonos: Dispositivo[] = $state([]);
-  let auriculares: Dispositivo[] = $state([]);
-  let microfono = $state(untrack(() => ajustes.microfono));
-  let salida = $state(untrack(() => ajustes.auriculares));
   let dialogo: HTMLDialogElement;
 
-  $effect(() => {
-    dialogo.showModal();
-    invoke<[Dispositivo[], Dispositivo[]]>("listar_dispositivos")
-      .then(([m, a]) => ([microfonos, auriculares] = [m, a]))
-      .catch(alFallar);
-  });
-
-  function elegir() {
-    invoke("elegir_dispositivos", { microfono, auriculares: salida }).catch(alFallar);
-  }
+  $effect(() => dialogo.showModal());
 
   function atajos(cortar: string | null, guardar: string | null) {
     invoke("atajos_generales", { cortar, guardar }).catch(alFallar);
   }
 
-  const falta = (id: string | null, lista: Dispositivo[]) => id && !lista.some((d) => d.id === id);
   const ocupado = (a: string | null) => !!a && ocupados.includes(a);
 </script>
 
@@ -45,22 +32,8 @@
   <div class="contenido">
     <h2 id="titulo-ajustes">Ajustes</h2>
     <p role="status"><strong>{ESTADOS[estado].titulo}.</strong> {ESTADOS[estado].ayuda}</p>
-    <label class="campo">
-      <span class="voz">Tu micrófono <Medidor {nivel} /></span>
-      <select bind:value={microfono} onchange={elegir}>
-        <option value={null}>El predeterminado de Windows</option>
-        {#each microfonos as d (d.id)}<option value={d.id}>{d.nombre}</option>{/each}
-        {#if falta(microfono, microfonos)}<option value={microfono}>Desconectado</option>{/if}
-      </select>
-    </label>
-    <label class="campo">
-      Dónde oyes tú los sonidos
-      <select bind:value={salida} onchange={elegir}>
-        <option value={null}>La salida predeterminada de Windows</option>
-        {#each auriculares as d (d.id)}<option value={d.id}>{d.nombre}</option>{/each}
-        {#if falta(salida, auriculares)}<option value={salida}>Desconectado</option>{/if}
-      </select>
-    </label>
+    <Selector tipo="microfono" {ajustes} {alFallar}><Medidor {nivel} /></Selector>
+    <Selector tipo="auriculares" {ajustes} {alFallar} />
     <div class="par">
       <Atajo etiqueta="Atajo para cortar todo" clave="cortar" atajo={ajustes.atajo_cortar}
         ocupado={ocupado(ajustes.atajo_cortar)} alCambiar={(a) => atajos(a, ajustes.atajo_guardar)} />
@@ -80,11 +53,11 @@
       Quipboard usa VB-CABLE, una app gratuita (donationware) de VB-Audio: www.vb-cable.com
     </p>
     <div class="acciones">
+      <button class="plano" onclick={() => invoke("abrir_enlace", { enlace: "licencias" }).catch(alFallar)}>
+        Licencias
+      </button>
+      <button class="plano aparte" onclick={alRepetirGuia}>Repetir la guía</button>
       <button class="fuerte" onclick={() => dialogo.close()}>Listo</button>
     </div>
   </div>
 </dialog>
-
-<style>
-  .voz { display: flex; align-items: center; justify-content: space-between; }
-</style>

@@ -41,6 +41,8 @@ export interface Ajustes {
   captura: boolean;
   atajo_cortar: string | null;
   atajo_guardar: string | null;
+  /** Paso pendiente de la guía. */
+  guia: number;
 }
 
 export interface Vista {

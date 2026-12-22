@@ -9,6 +9,7 @@ pub mod importar;
 pub mod limitador;
 pub mod mezclador;
 pub mod microfono;
+pub mod prueba;
 pub mod salida;
 
 use std::collections::HashMap;
@@ -79,6 +80,13 @@ impl Motor {
         self.cada_mando(|m| m.sonar(sonido.clone()));
         let duracion = Duration::from_secs_f64(sonido.frames() as f64 / HZ as f64);
         self.sonando.insert(sonido.id, (Instant::now(), duracion));
+    }
+
+    /// Solo en tus auriculares: los demás no lo oyen.
+    pub fn sonar_para_mi(&mut self, sonido: &Arc<Sonido>) {
+        if let Some((_, mando)) = &mut self.para_mi {
+            mando.sonar(sonido.clone());
+        }
     }
 
     pub fn detener(&mut self, id: Id) {

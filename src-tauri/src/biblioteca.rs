@@ -101,6 +101,8 @@ pub struct Ajustes {
     pub captura: bool,
     pub atajo_cortar: Option<String>,
     pub atajo_guardar: Option<String>,
+    /// Paso pendiente de la guía de primer arranque; al terminar pasa del último.
+    pub guia: u8,
 }
 
 impl Default for Ajustes {
@@ -114,6 +116,7 @@ impl Default for Ajustes {
             captura: false,
             atajo_cortar: None,
             atajo_guardar: None,
+            guia: 0,
         }
     }
 }
