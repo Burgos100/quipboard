@@ -11,4 +11,8 @@ rubato = "5.1.1"
 symphonia = { version = "0.6.1", features = ["aac", "isomp4", "mp3"] }
 wasapi = "0.28.0"
 # La misma versión que usa wasapi por dentro.
-windows = { version = "0.62.2", features = ["Win32_Foundation", "Win32_System_Threading"] }
+windows = { version = "0.62.2", features = [
+    "Win32_Foundation",
+    "Win32_System_Performance",
+    "Win32_System_Threading",
+] }

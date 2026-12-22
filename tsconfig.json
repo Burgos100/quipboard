@@ -5,11 +5,13 @@
     "moduleResolution": "bundler",
     "strict": true,
     "noEmit": true,
+    "allowImportingTsExtensions": true,
     "isolatedModules": true,
     "verbatimModuleSyntax": true,
     "skipLibCheck": true,
     "types": ["svelte", "vite/client"]
   },
   "contentMappers": [{ "package": "@sveltejs/ts-content-mapper" }],
-  "include": ["ui"]
+  "include": ["ui"],
+  "exclude": ["ui/*.test.ts"]
 }

@@ -5,6 +5,7 @@ use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 use motor::Motor;
+use motor::captura::Captura;
 use motor::salida::{EstadoSalida, Monitor, SalidaCable};
 
 #[test]
@@ -36,4 +37,23 @@ fn abre_y_reabre_en_silencio() {
     let inicio = Instant::now();
     drop(motor);
     assert!(inicio.elapsed() < Duration::from_secs(3), "tardó en cerrarse");
+}
+
+/// No hace sonar nada: comprueba que Windows entrega la captura y que responde a tiempo.
+#[test]
+#[ignore = "necesita el servicio de audio de Windows"]
+fn la_captura_responde() {
+    let captura = Captura::new().unwrap();
+    let inicio = Instant::now();
+    while !captura.activa() {
+        assert!(inicio.elapsed() < Duration::from_secs(3), "no se abrió");
+        sleep(Duration::from_millis(5));
+    }
+    sleep(Duration::from_millis(500));
+    let inicio = Instant::now();
+    match captura.ultimos() {
+        Ok(a) => println!("{} ms de audio", a.muestras.len() / 96),
+        Err(e) => assert!(e.to_string().contains("no sonó nada"), "{e}"),
+    }
+    assert!(inicio.elapsed() < Duration::from_millis(500), "{:?}", inicio.elapsed());
 }

@@ -1,14 +1,17 @@
 <script lang="ts">
+  import { nombreAtajo } from "./atajos.ts";
   import type { Sonido } from "./tipos";
 
   interface Props {
     sonido: Sonido;
     /** Cambia cada vez que empieza a sonar; `ms` en cero es silencio. */
     suena: { turno: number; ms: number } | undefined;
+    /** Otro programa tiene tomado su atajo. */
+    ocupado: boolean;
     alPulsar: () => void;
     alEditar: () => void;
   }
-  const { sonido, suena, alPulsar, alEditar }: Props = $props();
+  const { sonido, suena, ocupado, alPulsar, alEditar }: Props = $props();
 
   const sonando = $derived(!!suena?.ms);
   const duracion = $derived.by(() => {
@@ -18,14 +21,21 @@
   });
 </script>
 
-<div class="lugar" data-color={sonido.color}>
+<div class="lugar" id="s-{sonido.id}" data-color={sonido.color}>
   <button
     class={["goma", { sonando, perdido: sonido.perdido }]}
     onclick={alPulsar}
     oncontextmenu={alEditar}
   >
     <span class="nombre">{sonido.nombre}</span>
-    <span class="dato">{sonido.perdido ? "Falta el archivo" : sonando ? "Sonando" : duracion}</span>
+    <span class="dato">
+      {sonido.perdido ? "Falta el archivo" : sonando ? "Sonando" : duracion}
+      {#if sonido.atajo}
+        <kbd title={ocupado ? `Otro programa está usando ${nombreAtajo(sonido.atajo)}` : undefined}>
+          {ocupado ? "Atajo ocupado" : nombreAtajo(sonido.atajo)}
+        </kbd>
+      {/if}
+    </span>
     {#if suena?.ms}
       {#key suena.turno}
         <span class="avance" style:animation-duration="{suena.ms}ms"></span>
@@ -98,7 +108,16 @@
     line-clamp: 2;
   }
 
-  .dato { font-weight: 600; font-variant-numeric: tabular-nums; }
+  .dato {
+    display: flex;
+    gap: 8px;
+    justify-content: space-between;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  kbd { overflow: hidden; font: inherit; text-overflow: ellipsis; }
 
   .avance {
     position: absolute;

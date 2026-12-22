@@ -1,5 +1,5 @@
 [package]
-name = "metebulla"
+name = "quipboard"
 version = "0.1.0"
 description = "Botonera de sonidos para Windows"
 edition = "2024"
@@ -16,10 +16,12 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tauri = { version = "2.13.1", features = ["tray-icon"] }
 tauri-plugin-dialog = "2"
+tauri-plugin-global-shortcut = "2"
 tauri-plugin-single-instance = "2.5.5"
 uuid = { version = "1.29.3", features = ["serde", "v4"] }
 windows = { version = "0.62.2", features = [
     "Win32_Foundation",
+    "Win32_System_SystemInformation",
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
 ] }

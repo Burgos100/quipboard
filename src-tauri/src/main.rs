@@ -6,7 +6,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
-use biblioteca::{Ajustes, Biblioteca, Cambios, Categoria, Repetir, Res, Sonido, leer_wav, preparar};
+use biblioteca::{Ajustes, Biblioteca, Cambios, Categoria, Preparado, Repetir, Res, Sonido, leer_wav, preparar};
+use motor::captura::Captura;
 use motor::importar::db_a_lineal;
 use motor::mezclador::Sonido as Audio;
 use motor::salida::{EstadoSalida, Monitor, SalidaCable};
@@ -14,18 +15,28 @@ use motor::{AlRepetir, Motor, dispositivos, iniciar_com};
 use serde::Serialize;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
+use tauri::{AppHandle, Emitter, Manager, State, WindowEvent, Wry};
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 use uuid::Uuid;
+use windows::Win32::System::SystemInformation::GetLocalTime;
 
 /// Memoria máxima para sonidos ya leídos.
 const CACHE: usize = 64 * 1024 * 1024;
 
-struct Metebulla {
+struct Quipboard {
     motor: Mutex<Motor>,
     biblioteca: Mutex<Biblioteca>,
     /// Del menos al más reciente.
     cache: Mutex<Vec<Arc<Audio>>>,
+    captura: Mutex<Option<Captura>>,
+    /// Atajos asignados que otro programa tiene tomados.
+    ocupados: Mutex<Vec<String>>,
+    /// Un registro de atajos a la vez. El hilo de la ventana nunca debe esperarlo: registrar lo usa.
+    registro: Mutex<()>,
 }
+
+/// Opción de la bandeja que solo se puede usar con la captura activa.
+struct PausarCaptura(MenuItem<Wry>);
 
 /// Un pánico en otra orden no debe dejar la app muda para siempre.
 fn tomar<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -47,6 +58,7 @@ struct Vista {
     categorias: Vec<Categoria>,
     ajustes: Ajustes,
     aviso: Option<String>,
+    ocupados: Vec<String>,
 }
 
 #[derive(Clone, PartialEq, Serialize)]
@@ -78,7 +90,7 @@ struct Fallo {
     motivo: String,
 }
 
-fn vista(b: &Biblioteca) -> Vista {
+fn vista(b: &Biblioteca, ocupados: Vec<String>) -> Vista {
     let sonidos = b
         .sonidos()
         .iter()
@@ -89,6 +101,7 @@ fn vista(b: &Biblioteca) -> Vista {
         categorias: b.categorias().to_vec(),
         ajustes: b.ajustes.clone(),
         aviso: b.aviso.clone(),
+        ocupados,
     }
 }
 
@@ -114,17 +127,29 @@ fn aplicar_volumenes(m: &Motor, a: &Ajustes) {
 // `async` las saca del hilo de la ventana, que así nunca espera al disco.
 
 #[tauri::command(async)]
-fn abrir_biblioteca(app: State<Metebulla>) -> Vista {
-    vista(&tomar(&app.biblioteca))
+fn abrir_biblioteca(app: State<Quipboard>) -> Vista {
+    let ocupados = tomar(&app.ocupados).clone();
+    vista(&tomar(&app.biblioteca), ocupados)
 }
 
 #[tauri::command(async)]
-fn estado(app: State<Metebulla>) -> Estado {
+fn estado(app: State<Quipboard>) -> Estado {
     estado_de(&tomar(&app.motor))
 }
 
+/// Pico de voz desde la última consulta, de 0 a 1.
 #[tauri::command(async)]
-fn sonar(ventana: AppHandle, app: State<Metebulla>, id: Uuid) -> Res<()> {
+fn nivel_microfono(app: State<Quipboard>) -> f32 {
+    tomar(&app.motor).nivel_microfono()
+}
+
+#[tauri::command(async)]
+fn sonar(ventana: AppHandle, id: Uuid) -> Res<()> {
+    reproducir(&ventana, id)
+}
+
+fn reproducir(ventana: &AppHandle, id: Uuid) -> Res<()> {
+    let app = ventana.state::<Quipboard>();
     let (datos, ruta) = {
         let b = tomar(&app.biblioteca);
         (b.sonido(id)?.clone(), b.ruta(id))
@@ -163,7 +188,7 @@ fn cargar(cache: &mut Vec<Arc<Audio>>, s: &Sonido, ruta: &Path) -> Res<Arc<Audio
 }
 
 fn cortar(app: &AppHandle) {
-    tomar(&app.state::<Metebulla>().motor).cortar_todo();
+    tomar(&app.state::<Quipboard>().motor).cortar_todo();
     let _ = app.emit("corte", ());
 }
 
@@ -174,13 +199,13 @@ fn cortar_todo(ventana: AppHandle) {
 
 /// Los que fallan se informan sin frenar a los demás.
 #[tauri::command(async)]
-fn importar(app: State<Metebulla>, rutas: Vec<PathBuf>, categoria: Option<Uuid>) -> Vec<Fallo> {
+fn importar(app: State<Quipboard>, rutas: Vec<PathBuf>, categoria: Option<Uuid>) -> Vec<Fallo> {
     let mut fallos = Vec::new();
     for ruta in rutas {
         let r = if ruta.is_dir() {
             Err("Es una carpeta. Suelta los archivos que tiene dentro.".into())
         } else {
-            preparar(&ruta).and_then(|p| tomar(&app.biblioteca).agregar(p, categoria))
+            preparar(&ruta).and_then(|p| tomar(&app.biblioteca).agregar(p, categoria).map(|_| ()))
         };
         if let Err(motivo) = r {
             let archivo = ruta.file_name().unwrap_or_default().to_string_lossy().into_owned();
@@ -191,16 +216,18 @@ fn importar(app: State<Metebulla>, rutas: Vec<PathBuf>, categoria: Option<Uuid>)
 }
 
 #[tauri::command(async)]
-fn editar_sonido(app: State<Metebulla>, id: Uuid, cambios: Cambios) -> Res<()> {
+fn editar_sonido(ventana: AppHandle, app: State<Quipboard>, id: Uuid, cambios: Cambios) -> Res<()> {
     tomar(&app.biblioteca).editar(id, cambios)?;
     // La ganancia va dentro del sonido cargado.
     tomar(&app.cache).retain(|a| a.id != id.as_u128());
+    registrar_atajos(&ventana);
     Ok(())
 }
 
 #[tauri::command(async)]
-fn eliminar_sonido(app: State<Metebulla>, id: Uuid) -> Res<()> {
+fn eliminar_sonido(ventana: AppHandle, app: State<Quipboard>, id: Uuid) -> Res<()> {
     let archivo = tomar(&app.biblioteca).quitar(id)?;
+    registrar_atajos(&ventana);
     tomar(&app.motor).detener(id.as_u128());
     tomar(&app.cache).retain(|a| a.id != id.as_u128());
     match archivo {
@@ -229,23 +256,23 @@ fn a_la_papelera(ruta: &Path) -> bool {
 }
 
 #[tauri::command(async)]
-fn crear_categoria(app: State<Metebulla>, nombre: String) -> Res<Uuid> {
+fn crear_categoria(app: State<Quipboard>, nombre: String) -> Res<Uuid> {
     tomar(&app.biblioteca).crear_categoria(&nombre)
 }
 
 #[tauri::command(async)]
-fn renombrar_categoria(app: State<Metebulla>, id: Uuid, nombre: String) -> Res<()> {
+fn renombrar_categoria(app: State<Quipboard>, id: Uuid, nombre: String) -> Res<()> {
     tomar(&app.biblioteca).renombrar_categoria(id, &nombre)
 }
 
 #[tauri::command(async)]
-fn eliminar_categoria(app: State<Metebulla>, id: Uuid) -> Res<()> {
+fn eliminar_categoria(app: State<Quipboard>, id: Uuid) -> Res<()> {
     tomar(&app.biblioteca).quitar_categoria(id)
 }
 
 /// `guardar` es falso mientras se arrastra el deslizador.
 #[tauri::command(async)]
-fn volumenes(app: State<Metebulla>, mi: f32, demas: f32, guardar: bool) -> Res<()> {
+fn volumenes(app: State<Quipboard>, mi: f32, demas: f32, guardar: bool) -> Res<()> {
     let mut b = tomar(&app.biblioteca);
     b.ajustes.volumen_mi = mi.clamp(0.0, 1.0);
     b.ajustes.volumen_demas = demas.clamp(0.0, 1.0);
@@ -265,7 +292,8 @@ fn listar_dispositivos() -> Res<(Vec<Dispositivo>, Vec<Dispositivo>)> {
 
 #[tauri::command(async)]
 fn elegir_dispositivos(
-    app: State<Metebulla>,
+    ventana: AppHandle,
+    app: State<Quipboard>,
     microfono: Option<String>,
     auriculares: Option<String>,
 ) -> Res<()> {
@@ -275,16 +303,149 @@ fn elegir_dispositivos(
     m.elegir_auriculares(auriculares.clone());
     b.ajustes.microfono = microfono;
     b.ajustes.auriculares = auriculares;
+    let _ = ventana.emit("cambio", ());
     b.guardar_ajustes()
 }
 
 /// El usuario ya leyó que la app sigue abierta en la bandeja.
 #[tauri::command(async)]
-fn ocultar(ventana: tauri::WebviewWindow, app: State<Metebulla>) -> Res<()> {
+fn ocultar(ventana: tauri::WebviewWindow, app: State<Quipboard>) -> Res<()> {
     let _ = ventana.hide();
     let mut b = tomar(&app.biblioteca);
     b.ajustes.bandeja_explicada = true;
     b.guardar_ajustes()
+}
+
+// ---------- Atajos ----------
+
+/// Deja registrados exactamente los atajos guardados.
+fn registrar_atajos(app: &AppHandle) {
+    let q = app.state::<Quipboard>();
+    let _uno = tomar(&q.registro);
+    let atajos = tomar(&q.biblioteca).atajos();
+    let teclas = app.global_shortcut();
+    let _ = teclas.unregister_all();
+    let ocupados =
+        atajos.into_iter().map(|a| a.atajo).filter(|a| teclas.register(a.as_str()).is_err());
+    let ocupados = ocupados.collect();
+    *tomar(&q.ocupados) = ocupados;
+    let _ = app.emit("cambio", ());
+}
+
+/// Mientras se graba un atajo nuevo, los actuales se sueltan: si no, Windows no los entrega.
+#[tauri::command(async)]
+fn grabar_atajo(app: AppHandle, activo: bool) {
+    if activo {
+        let q = app.state::<Quipboard>();
+        let _uno = tomar(&q.registro);
+        let _ = app.global_shortcut().unregister_all();
+    } else {
+        registrar_atajos(&app);
+    }
+}
+
+/// Se llama durante la grabación. `clave` es de quien será el atajo.
+#[tauri::command(async)]
+fn probar_atajo(app: AppHandle, atajo: String, clave: String) -> Res<()> {
+    let q = app.state::<Quipboard>();
+    let _uno = tomar(&q.registro);
+    let atajos = tomar(&q.biblioteca).atajos();
+    if let Some(otro) = atajos.iter().find(|a| a.atajo == atajo && a.clave != clave) {
+        return Err(format!("Ya lo usa «{}». Prueba con otra combinación.", otro.nombre));
+    }
+    let teclas = app.global_shortcut();
+    teclas
+        .register(atajo.as_str())
+        .map_err(|_| "Otro programa ya usa esa combinación. Prueba con otra.")?;
+    let _ = teclas.unregister(atajo.as_str());
+    Ok(())
+}
+
+#[tauri::command(async)]
+fn atajos_generales(
+    app: AppHandle,
+    cortar: Option<String>,
+    guardar: Option<String>,
+) -> Res<()> {
+    {
+        let q = app.state::<Quipboard>();
+        let mut b = tomar(&q.biblioteca);
+        b.ajustes.atajo_cortar = cortar;
+        b.ajustes.atajo_guardar = guardar;
+        b.guardar_ajustes()?;
+    }
+    registrar_atajos(&app);
+    Ok(())
+}
+
+fn al_pulsar(app: &AppHandle, tecla: Shortcut) {
+    let atajos = tomar(&app.state::<Quipboard>().biblioteca).atajos();
+    let Some(a) = atajos.into_iter().find(|a| a.atajo.parse().is_ok_and(|t: Shortcut| t == tecla)) else { return };
+    let r = match a.clave.as_str() {
+        "cortar" => {
+            cortar(app);
+            Ok(())
+        }
+        "guardar" => guardar_lo_ultimo(app),
+        id => id.parse().map_err(|_| String::new()).and_then(|id| reproducir(app, id)),
+    };
+    if let Err(e) = r {
+        let _ = app.emit("aviso", e);
+    }
+}
+
+// ---------- Guardar lo último que sonó ----------
+
+fn poner_captura(app: &AppHandle, activa: bool) -> Res<()> {
+    let q = app.state::<Quipboard>();
+    {
+        let mut captura = tomar(&q.captura);
+        if !activa {
+            *captura = None;
+        } else if captura.is_none() {
+            *captura = Some(Captura::new().map_err(|e| e.to_string())?);
+        }
+    }
+    let _ = app.state::<PausarCaptura>().0.set_enabled(activa);
+    if let Some(icono) = app.tray_by_id("bandeja") {
+        let _ = icono.set_tooltip(Some(if activa {
+            "Quipboard: recordando lo que suena"
+        } else {
+            "Quipboard"
+        }));
+    }
+    let r = {
+        let mut b = tomar(&q.biblioteca);
+        b.ajustes.captura = activa;
+        b.guardar_ajustes()
+    };
+    let _ = app.emit("cambio", ());
+    r
+}
+
+#[tauri::command(async)]
+fn activar_captura(app: AppHandle, activa: bool) -> Res<()> {
+    poner_captura(&app, activa)
+}
+
+#[tauri::command(async)]
+fn guardar_ultimo(app: AppHandle) -> Res<()> {
+    guardar_lo_ultimo(&app)
+}
+
+fn guardar_lo_ultimo(app: &AppHandle) -> Res<()> {
+    let q = app.state::<Quipboard>();
+    let audio = tomar(&q.captura)
+        .as_ref()
+        .ok_or("Para guardar lo último que sonó, actívalo primero en Ajustes.")?
+        .ultimos()
+        .map_err(|e| e.to_string())?;
+    // SAFETY: no recibe punteros.
+    let t = unsafe { GetLocalTime() };
+    let nombre = format!("Captura {:02}:{:02}", t.wHour, t.wMinute);
+    let id = tomar(&q.biblioteca).agregar(Preparado::new(&nombre, audio), None)?;
+    let _ = app.emit("guardado", id);
+    Ok(())
 }
 
 // ---------- Arranque ----------
@@ -298,16 +459,22 @@ fn mostrar(app: &AppHandle) {
 }
 
 fn bandeja(app: &tauri::App) -> tauri::Result<()> {
-    let abrir = MenuItem::with_id(app, "abrir", "Abrir Metebulla", true, None::<&str>)?;
+    let abrir = MenuItem::with_id(app, "abrir", "Abrir Quipboard", true, None::<&str>)?;
     let cortar_ = MenuItem::with_id(app, "cortar", "Cortar todo", true, None::<&str>)?;
+    let pausar = MenuItem::with_id(app, "pausar", "Dejar de recordar lo que suena", false, None::<&str>)?;
     let salir = MenuItem::with_id(app, "salir", "Salir (dejarán de oírte)", true, None::<&str>)?;
     let mut icono = TrayIconBuilder::with_id("bandeja")
-        .tooltip("Metebulla")
-        .menu(&Menu::with_items(app, &[&abrir, &cortar_, &salir])?)
+        .tooltip("Quipboard")
+        .menu(&Menu::with_items(app, &[&abrir, &cortar_, &pausar, &salir])?)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, e| match e.id().as_ref() {
             "abrir" => mostrar(app),
             "cortar" => cortar(app),
+            "pausar" => {
+                // Cerrar el flujo puede tardar: fuera del hilo de la ventana.
+                let app = app.clone();
+                std::thread::spawn(move || poner_captura(&app, false));
+            }
             "salir" => app.exit(0),
             _ => {}
         })
@@ -325,15 +492,30 @@ fn bandeja(app: &tauri::App) -> tauri::Result<()> {
         icono = icono.icon(i.clone());
     }
     icono.build(app)?;
+    app.manage(PausarCaptura(pausar));
     Ok(())
 }
 
 /// Avisa a la ventana solo cuando algo cambia.
 fn vigilar_estado(app: AppHandle) {
     std::thread::spawn(move || {
+        registrar_atajos(&app);
+        if tomar(&app.state::<Quipboard>().biblioteca).ajustes.captura
+            && let Err(e) = poner_captura(&app, true)
+        {
+            let _ = app.emit("aviso", e);
+        }
         let mut anterior = None;
+        let mut visible = true;
         loop {
-            let actual = estado_de(&tomar(&app.state::<Metebulla>().motor));
+            let ahora = app.get_webview_window("main").is_some_and(|v| {
+                v.is_visible().unwrap_or(true) && !v.is_minimized().unwrap_or(false)
+            });
+            if ahora != visible {
+                visible = ahora;
+                let _ = app.emit("visible", visible);
+            }
+            let actual = estado_de(&tomar(&app.state::<Quipboard>().motor));
             if anterior.as_ref() != Some(&actual) {
                 let _ = app.emit("estado", actual.clone());
                 anterior = Some(actual);
@@ -348,6 +530,17 @@ fn main() {
         // Debe ir primero: abrirla otra vez muestra la que ya existe.
         .plugin(tauri_plugin_single_instance::init(|app, _, _| mostrar(app)))
         .plugin(tauri_plugin_dialog::init())
+        .plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(|app, tecla, e| {
+                    if e.state() == ShortcutState::Pressed {
+                        // Leer el sonido del disco no debe frenar la ventana.
+                        let (app, tecla) = (app.clone(), *tecla);
+                        std::thread::spawn(move || al_pulsar(&app, tecla));
+                    }
+                })
+                .build(),
+        )
         .setup(|app| {
             let biblioteca = Biblioteca::abrir(app.path().app_local_data_dir()?)?;
             let a = &biblioteca.ajustes;
@@ -357,10 +550,13 @@ fn main() {
             )
             .map_err(|e| e.to_string())?;
             aplicar_volumenes(&motor, a);
-            app.manage(Metebulla {
+            app.manage(Quipboard {
                 motor: Mutex::new(motor),
                 biblioteca: Mutex::new(biblioteca),
                 cache: Mutex::default(),
+                captura: Mutex::default(),
+                ocupados: Mutex::default(),
+                registro: Mutex::default(),
             });
             bandeja(app)?;
             vigilar_estado(app.handle().clone());
@@ -369,7 +565,7 @@ fn main() {
         .on_window_event(|ventana, e| {
             if let WindowEvent::CloseRequested { api, .. } = e {
                 api.prevent_close();
-                let app = ventana.state::<Metebulla>();
+                let app = ventana.state::<Quipboard>();
                 if tomar(&app.biblioteca).ajustes.bandeja_explicada {
                     let _ = ventana.hide();
                 } else {
@@ -380,6 +576,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             abrir_biblioteca,
             estado,
+            nivel_microfono,
             sonar,
             cortar_todo,
             importar,
@@ -391,8 +588,13 @@ fn main() {
             volumenes,
             listar_dispositivos,
             elegir_dispositivos,
+            grabar_atajo,
+            probar_atajo,
+            atajos_generales,
+            activar_captura,
+            guardar_ultimo,
             ocultar
         ])
         .run(tauri::generate_context!())
-        .expect("no se pudo iniciar Metebulla");
+        .expect("no se pudo iniciar Quipboard");
 }

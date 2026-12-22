@@ -24,6 +24,7 @@ export interface Sonido {
   volumen_db: number;
   normalizar: boolean;
   al_repetir: Repetir;
+  atajo: string | null;
   perdido: boolean;
 }
 
@@ -37,6 +38,9 @@ export interface Ajustes {
   volumen_demas: number;
   microfono: string | null;
   auriculares: string | null;
+  captura: boolean;
+  atajo_cortar: string | null;
+  atajo_guardar: string | null;
 }
 
 export interface Vista {
@@ -44,6 +48,8 @@ export interface Vista {
   categorias: Categoria[];
   ajustes: Ajustes;
   aviso: string | null;
+  /** Atajos asignados que otro programa tiene tomados. */
+  ocupados: string[];
 }
 
 export interface Dispositivo {
@@ -75,6 +81,6 @@ export const ESTADOS: Record<Estado, { titulo: string; ayuda: string }> = {
   },
   error: {
     titulo: "Reconectando",
-    ayuda: "Windows no deja usar un dispositivo de audio. Metebulla lo sigue intentando; si no vuelve, reconéctalo.",
+    ayuda: "Windows no deja usar un dispositivo de audio. Quipboard lo sigue intentando; si no vuelve, reconéctalo.",
   },
 };

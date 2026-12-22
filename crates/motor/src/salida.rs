@@ -27,6 +27,8 @@ pub trait SalidaAOtros: Send {
     fn estado(&self) -> EstadoSalida;
     /// `None` usa el micrófono predeterminado de Windows.
     fn elegir_microfono(&mut self, id: Option<String>);
+    /// Pico de la voz desde la última consulta, de 0 a 1.
+    fn nivel_microfono(&self) -> f32;
 }
 
 /// Hilos de audio y vigilante de una salida; al soltarse, se cierran.
@@ -190,6 +192,10 @@ impl SalidaAOtros for SalidaCable {
         Ok(())
     }
 
+    fn nivel_microfono(&self) -> f32 {
+        self.salud.pico()
+    }
+
     fn estado(&self) -> EstadoSalida {
         match (estado_de(&self.cable), self.mic.fase()) {
             (EstadoSalida::Activa, Fase::Activo) => EstadoSalida::Activa,
@@ -238,4 +244,8 @@ impl SalidaAOtros for SalidaPrueba {
     }
 
     fn elegir_microfono(&mut self, _: Option<String>) {}
+
+    fn nivel_microfono(&self) -> f32 {
+        0.0
+    }
 }

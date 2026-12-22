@@ -1,7 +1,8 @@
-//! Motor de audio de Botonazo. No sabe nada de ventanas, atajos ni archivos de configuración.
+//! Motor de audio de Quipboard. No sabe nada de ventanas, atajos ni archivos de configuración.
 //!
 //! Todo el audio interno va a 48 kHz, estéreo intercalado, `f32`.
 
+pub mod captura;
 pub mod dispositivos;
 mod flujo;
 pub mod importar;
@@ -116,6 +117,11 @@ impl Motor {
         if let Some((monitor, _)) = &mut self.para_mi {
             monitor.elegir(id);
         }
+    }
+
+    /// Pico de tu voz desde la última consulta, de 0 a 1.
+    pub fn nivel_microfono(&self) -> f32 {
+        self.otros.nivel_microfono()
     }
 
     pub fn estado_para_los_demas(&self) -> EstadoSalida {

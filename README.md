@@ -1,16 +1,19 @@
-# Metebulla
+# Quipboard
 
-Botonera de sonidos para Windows 11. Pulsas un botón y el sonido se oye en tus audífonos y en el chat de voz, mezclado con tu micrófono.
+Botonera de sonidos para Windows 11. El nombre junta *quip* (ocurrencia) y *clipboard* (portapapeles). Pulsas un botón y el sonido se oye en tus audífonos y en el chat de voz, mezclado con tu micrófono.
 
-> **En desarrollo.** Ya funciona la ventana con sus botones. Faltan los atajos dentro del juego, el asistente de instalación y «guardar lo último que sonó». El plan completo está en [PLAN.md](PLAN.md).
+> **En desarrollo.** Ya funcionan los botones, los atajos y «guardar lo último». Faltan el instalador, el asistente del primer arranque y probar los atajos en más juegos. El plan completo está en [PLAN.md](PLAN.md).
 
-![Ventana de Metebulla con botones de colores, uno sonando](docs/botonera.png)
+![Ventana de Quipboard con botones de colores, uno sonando](docs/botonera.png)
 
 ## Qué hace
 
 - Suelta audios WAV, MP3, FLAC, OGG o M4A y aparecen como botones.
 - Volumen separado para ti y para los demás.
 - Empareja el volumen de todos los sonidos y evita los picos que revientan oídos.
+- Atajos de teclado globales, uno por sonido, que eliges tú. Avisa si otro programa ya usa esa combinación.
+- Guarda como botón los últimos 10 segundos de lo que sonó en el PC. Viene apagado, vive en memoria y nada llega al disco hasta que lo pides.
+- Medidor de tu micrófono.
 - Categorías, buscador y ocho colores.
 - Si desconectas el micrófono o los audífonos, se recupera sola.
 - Sin cuentas, sin nube y sin telemetría: todo queda en tu PC.
@@ -30,9 +33,13 @@ Todavía no hay instalador; hay que compilarla.
 
 4. En Discord o en el juego, elige **CABLE Output** como micrófono.
 
-**Mientras uses CABLE Output, Metebulla debe estar abierta**: tu voz pasa por ella. Al dejar de usarla, vuelve a elegir tu micrófono de siempre.
+**Mientras uses CABLE Output, Quipboard debe estar abierta**: tu voz pasa por ella. Al dejar de usarla, vuelve a elegir tu micrófono de siempre.
 
 Si tus amigos te oyen a ti pero no a los sonidos, desactiva la supresión de ruido de Discord.
+
+## Antes de grabar a otros
+
+«Guardar lo último» también recoge las voces de tus amigos. Avísales, y apágalo en llamadas privadas: en muchos lugares grabar sin avisar es ilegal.
 
 ## Cómo está hecha
 
@@ -46,6 +53,7 @@ Si tus amigos te oyen a ti pero no a los sonidos, desactiva la supresión de rui
 ```powershell
 npm run build            # revisa los tipos y construye la ventana; va primero
 cargo test --workspace   # no necesita dispositivos de audio
+npm test                 # reglas de los atajos
 ```
 
 ## Licencia

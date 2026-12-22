@@ -1,4 +1,4 @@
-# Metebulla: plan de proyecto
+# Quipboard: plan de proyecto
 
 Botonera de sonidos para Windows 11. Plan redactado el 21-12-2026.
 
@@ -51,7 +51,7 @@ Un cable de audio virtual es un par de dispositivos falsos: lo que entra por **C
 
 ```
  tu micrófono ──┐
-                ├─► Metebulla ─► CABLE Input ═══► CABLE Output ─► Discord / juego
+                ├─► Quipboard ─► CABLE Input ═══► CABLE Output ─► Discord / juego
  tus sonidos ───┤
                 └────────────► tus auriculares (solo los sonidos)
 ```
@@ -59,7 +59,7 @@ Un cable de audio virtual es un par de dispositivos falsos: lo que entra por **C
 Dos consecuencias que la app debe comunicar siempre:
 
 1. En Discord o en el juego hay que elegir **CABLE Output** como micrófono.
-2. **Si Metebulla está cerrada, los demás no te oyen**, porque tu voz pasa por ella. Por eso hay icono en la bandeja, inicio con Windows opcional y aviso al salir.
+2. **Si Quipboard está cerrada, los demás no te oyen**, porque tu voz pasa por ella. Por eso hay icono en la bandeja, inicio con Windows opcional y aviso al salir.
 
 ---
 
@@ -71,7 +71,7 @@ Cada paso se comprueba solo; no se avanza con un simple "Siguiente" si algo falt
 
 | Paso | Qué ve el usuario | Comprobación automática |
 |---|---|---|
-| 1. Cable | "Metebulla usa VB-CABLE, una app gratuita de VB-Audio (donationware)". Botón a la web oficial y pasos: extraer el zip, ejecutar como administrador, reiniciar | Aparecen los dos extremos del cable. El paso se guarda, así que tras reiniciar continúa donde estaba |
+| 1. Cable | "Quipboard usa VB-CABLE, una app gratuita de VB-Audio (donationware)". Botón a la web oficial y pasos: extraer el zip, ejecutar como administrador, reiniciar | Aparecen los dos extremos del cable. El paso se guarda, así que tras reiniciar continúa donde estaba |
 | 2. Altavoz correcto | Solo si hace falta: "Windows ha puesto el cable como altavoz; por eso no oyes nada". Botón a los ajustes de sonido | La salida predeterminada no es el cable |
 | 3. Micrófono | Lista de micrófonos y medidor en vivo: "Di algo" | Llega señal. Si no, enlace a los permisos de micrófono |
 | 4. Auriculares | Elegir salida y "Probar" | El usuario confirma que lo oyó |
@@ -90,7 +90,7 @@ Base de estos pasos:
 
 ```
 ┌────────────────────────────────────────────────────────────────────┐
-│ METEBULLA                             ● EN VIVO   mic ▮▮▮▮▯▯   ─ □ × │
+│ QUIPBOARD                             ● EN VIVO   mic ▮▮▮▮▯▯   ─ □ × │
 ├────────────────────────────────────────────────────────────────────┤
 │ [ Todos ] [ Memes ] [ Partidas ] [ + ]               buscar...      │
 │                                                                    │
@@ -165,7 +165,7 @@ Ventana transparente, siempre encima y sin robar el foco. Ocho huecos. Límites 
 ### 4.1 Diagrama
 
 ```
-┌─────────────────────── proceso Metebulla (Rust) ───────────────────────┐
+┌─────────────────────── proceso Quipboard (Rust) ───────────────────────┐
 │                                                                       │
 │  Interfaz (WebView2)          Núcleo                                  │
 │  ┌─────────────────┐ comandos ┌──────────────┐    ┌────────────────┐  │
@@ -213,7 +213,7 @@ En la 0.1 hay una implementación real (`SalidaCable`) y una de prueba que escri
 ### 4.3 Estructura del repositorio
 
 ```
-Metebulla/
+Quipboard/
   Cargo.toml              espacio de trabajo
   crates/motor/           audio puro: mezcla, voces, limitador, WASAPI. No conoce Tauri
   src-tauri/              app: comandos, atajos, biblioteca, bandeja, instalador
@@ -256,7 +256,7 @@ Sonidos en memoria ─► voces A ─► x "para los demás" ──────�
 
 Sonidos en memoria ─► voces B ─► x "para mí" ─► limitador ─► auriculares
 
-Todo el PC menos Metebulla ─► loopback ─► anillo de 10 s en RAM
+Todo el PC menos Quipboard ─► loopback ─► anillo de 10 s en RAM
 ```
 
 **Dos juegos de voces (A y B).** Micrófono, cable y auriculares tienen relojes distintos. En vez de sincronizarlos, cada salida reproduce su propia copia de la voz desde la misma memoria. La única unión real entre relojes es micrófono → cable.
@@ -291,13 +291,13 @@ La ganancia de normalización no toca el archivo y se puede apagar por sonido.
 
 ### 5.8 Guardar lo último que sonó
 
-- Se usa **loopback por proceso en modo exclusión**, indicando el propio Metebulla: captura todo lo demás y no se graba a sí misma. Requiere Windows 10 compilación 20348 o posterior, así que Windows 11 cumple. [V: [Microsoft](https://learn.microsoft.com/en-us/windows/win32/api/audioclientactivationparams/ns-audioclientactivationparams-audioclient_process_loopback_params)]
+- Se usa **loopback por proceso en modo exclusión**, indicando el propio Quipboard: captura todo lo demás y no se graba a sí misma. Requiere Windows 10 compilación 20348 o posterior, así que Windows 11 cumple. [V: [Microsoft](https://learn.microsoft.com/en-us/windows/win32/api/audioclientactivationparams/ns-audioclientactivationparams-audioclient_process_loopback_params)]
 - El crate `wasapi` lo ofrece con `new_application_loopback_client(pid, false)`. **Cuidado:** su comentario dice que `false` captura "solo el proceso", pero el código aplica el modo *exclusión*, que es el que queremos. [V: [código fuente](https://github.com/HEnquist/wasapi-rs/blob/master/src/api.rs)] Se comprueba en la fase 0.
 - Varios métodos no funcionan en ese modo (formato de mezcla, periodo, tamaño de búfer). [V: mismo archivo] Por eso el formato se fija a mano: 48 kHz, estéreo, `f32`.
 - Anillo en RAM: 10 s ocupan unos 3,8 MB. **Nada toca el disco hasta que pulsas.**
 - Si no suena nada, puede que Windows no entregue bloques. [S] El anillo se rige por marcas de tiempo y rellena los huecos con silencio.
 - Al pulsar: copia del anillo → recorte de silencios en los extremos → WAV → botón nuevo "Captura HH:MM", con aviso breve.
-- **Plan B:** loopback normal del dispositivo de salida. Funciona siempre, pero incluiría los sonidos de Metebulla.
+- **Plan B:** loopback normal del dispositivo de salida. Funciona siempre, pero incluiría los sonidos de Quipboard.
 - Tu micrófono no se graba, porque el loopback solo recoge lo que se reproduce. Las voces de tus amigos **sí** (sección 10).
 
 ### 5.9 Latencia
@@ -308,12 +308,12 @@ La ganancia de normalización no toca el archivo y se puede apagar por sonido.
 | Captura del micrófono | ~10 ms | Periodo compartido habitual [V: [Microsoft](https://learn.microsoft.com/en-us/windows-hardware/drivers/audio/low-latency-audio)] |
 | Cola + mezcla | 10 a 20 ms | Diseño |
 | Escritura en el cable | 10 a 20 ms | Diseño |
-| **Total de Metebulla** | **≤ 50 ms** | Meta |
+| **Total de Quipboard** | **≤ 50 ms** | Meta |
 | VB-CABLE | a medir | Ajuste de fábrica: 7168 muestras de "Max Latency", equivalentes a 149 ms a 48 kHz [V: [manual](https://vb-audio.com/Cable/VBCABLE_ReferenceManual.pdf), pp. 10-15] |
 
 El manual trata esos 7168 como un máximo ajustable y aconseja 3 × el mayor búfer en uso. El retardo real se mide en la fase 0. Si molesta, se documenta cómo bajarlo en el panel de VB-CABLE; guardar el cambio exige abrir ese panel como administrador. [V para la frecuencia interna; S para la latencia]
 
-Un poco de retardo en la voz no se nota al hablar, ya que Metebulla no te devuelve tu propia voz.
+Un poco de retardo en la voz no se nota al hablar, ya que Quipboard no te devuelve tu propia voz.
 
 ### 5.10 Dispositivos desconectados o cambiados
 
@@ -442,7 +442,7 @@ La forma de onda se dibuja en un `canvas` con picos calculados en Rust. No hace 
 
 ### Situaciones
 
-- **Juego como administrador.** Metebulla arranca sin privilegios. Si detecta el problema, ofrece "Reiniciar como administrador" y no lo hace por defecto: Soundpad advierte que esto arregla los atajos, pero puede romper arrastrar y soltar. [V: [FAQ](https://www.leppsoft.com/soundpad/en/help/faq)]
+- **Juego como administrador.** Quipboard arranca sin privilegios. Si detecta el problema, ofrece "Reiniciar como administrador" y no lo hace por defecto: Soundpad advierte que esto arregla los atajos, pero puede romper arrastrar y soltar. [V: [FAQ](https://www.leppsoft.com/soundpad/en/help/faq)]
 - **Pantalla completa exclusiva.** Los atajos deberían funcionar, pero la rueda puede no verse encima. [S] Se recomienda "ventana sin bordes".
 - **La rueda y el mouse.** El mouse se lee con Raw Input en segundo plano (`RIDEV_INPUTSINK`), que permite recibirlo sin tener el foco. [V: [Microsoft](https://learn.microsoft.com/en-us/windows/win32/api/winuser/ns-winuser-rawinputdevice)] El juego también lo recibe, así que **la cámara se moverá mientras eliges**. [S] Alternativa: elegir hueco con las teclas 1 a 8.
 - **Anti-cheat.** El diseño evita lo que suele vigilarse: no inyecta, no lee memoria de otros procesos, no dibuja dentro del juego y no simula teclas. Aun así, **no se encontró una declaración oficial** de Valve o Riot que autorice botoneras o cables virtuales. No se debe prometer que sea seguro en todos los juegos.
@@ -466,7 +466,7 @@ Fuentes: [licencias de VB-Audio](https://vb-audio.com/Services/licensing.htm) y 
 
 Paquete actual: Driver Pack 46, de noviembre de 2026, para Windows XP a 11, incluido ARM64. [V: [web](https://vb-audio.com/Cable/)]
 
-**Decisión: no incluirlo.** El asistente lleva a la web oficial. Es gratis, evita distribuir un controlador ajeno, siempre instala la versión actual y Metebulla no necesita permisos de administrador.
+**Decisión: no incluirlo.** El asistente lleva a la web oficial. Es gratis, evita distribuir un controlador ajeno, siempre instala la versión actual y Quipboard no necesita permisos de administrador.
 
 **En la app:** crédito visible en el asistente y en Ajustes, con enlace a la web y a la donación. Si algún día se quiere incluir, se escribe antes a VB-Audio.
 
@@ -490,7 +490,7 @@ Paquete actual: Driver Pack 46, de noviembre de 2026, para Windows XP a 11, incl
 4. Pausa rápida desde la bandeja, pensada para llamadas de trabajo.
 5. Sin red: la app no envía audio, uso ni errores. El registro no contiene audio ni nombres de sonidos.
 
-**Marca.** "Soundpad" es de otra empresa: no se usa en el nombre, el icono ni la publicidad. Falta buscar "Metebulla" en el registro de marcas.
+**Marca.** "Soundpad" es de otra empresa: no se usa en el nombre, el icono ni la publicidad. Falta buscar "Quipboard" en el registro de marcas.
 
 ---
 
@@ -503,7 +503,7 @@ Paquete actual: Driver Pack 46, de noviembre de 2026, para Windows XP a 11, incl
 | 3 | El usuario cierra la app y se queda sin voz | Alta | Alto | Bandeja, aviso al salir, inicio con Windows |
 | 4 | VB-CABLE queda como altavoz y el PC parece mudo | Media | Alto | Detección y guía |
 | 5 | Atajos o rueda fallan en ciertos juegos | Media | Medio | Matriz de pruebas; variantes con Shift; opción de administrador |
-| 6 | El loopback que excluye a Metebulla no se comporta como se espera | Media | Medio | Prueba en la fase 0; plan B en 5.8 |
+| 6 | El loopback que excluye a Quipboard no se comporta como se espera | Media | Medio | Prueba en la fase 0; plan B en 5.8 |
 | 7 | Un anti-cheat objeta la app o el cable | Baja | Alto | No tocar el juego; no prometer nada |
 | 8 | Crackeos con el juego usando toda la CPU | Media | Alto | MMCSS, sin bloqueos, prueba con carga |
 | 9 | SmartScreen o Smart App Control frenan el instalador | Alta | Medio | Firma antes de publicar (sección 13) |
@@ -612,7 +612,7 @@ Programa de consola, sin interfaz.
 - [ ] Un clip muy bajo y otro muy alto suenan parejos.
 - [x] En la bandeja: menos de 1 % de CPU, con la memoria medida y anotada.
 
-**Estado (21-12-2026):** ventana en `ui/`, app en `src-tauri/`. En la bandeja: 0,03 % de CPU y 161 MB de memoria privada (7 MB propios; el resto es WebView2), medido 20 s con la versión de depuración. Falta oír los volúmenes y el nivelado con sonidos reales, y el medidor de micrófono de 3.2.
+**Estado (21-12-2026):** ventana en `ui/`, app en `src-tauri/`. En la bandeja: 0,03 % de CPU y 161 MB de memoria privada (7 MB propios; el resto es WebView2), medido 20 s con la versión de depuración. Falta oír los volúmenes y el nivelado con sonidos reales.
 
 ### Fase 3: atajos y primer arranque
 
@@ -620,19 +620,23 @@ Programa de consola, sin interfaz.
 
 **Se acepta si**
 - [ ] Un sonido se dispara dentro del juego y tarda ≤ 50 ms en oírse en los auriculares.
-- [ ] Un atajo ocupado se rechaza con un mensaje claro.
+- [x] Un atajo ocupado se rechaza con un mensaje claro.
 - [ ] Una persona que no conoce el proyecto, con un PC sin VB-CABLE, termina el asistente **sin ayuda**.
 - [ ] La prueba del paso 5 detecta voz ausente, sonido ausente y todo correcto.
+
+**Estado (21-12-2026):** atajos modificables por sonido, para cortar todo y para guardar lo último. Ninguno viene asignado, para no quitarle teclas a otro programa. Se rechazan los ya usados, los que escriben símbolos con AltGr y las teclas sueltas de escribir. Si otro programa toma uno antes de abrir, el botón dice «Atajo ocupado». Faltan el asistente y probar en juegos. Con Mayús o Ctrl pulsados, un atajo simple no se dispara: sin resolver.
 
 ### Fase 4: guardar lo último → **MVP 0.1**
 
 **Entregables:** captura con permiso e indicadores, botón y atajo, e instalador sin firma para amigos.
 
 **Se acepta si**
-- [ ] Pulsar el atajo crea un botón con los últimos 10 s en menos de 1 s.
-- [ ] Con la captura apagada no existe ningún flujo de loopback abierto.
-- [ ] No se escribe audio en disco sin pulsar la tecla.
+- [x] Pulsar el atajo crea un botón con los últimos 10 s en menos de 1 s.
+- [x] Con la captura apagada no existe ningún flujo de loopback abierto.
+- [x] No se escribe audio en disco sin pulsar la tecla. (Por diseño: la captura no recibe ninguna ruta.)
 - [ ] 2 horas de partida real con amigos, sin cortes ni memoria creciente.
+
+**Estado (21-12-2026):** captura en `crates/motor/src/captura.rs`; se activa con una explicación previa y se apaga desde Ajustes o la bandeja. En la bandeja, con ella activa: 0,09 % de CPU y 185 MB (16 MB propios). Faltan el instalador y las 2 horas de partida real.
 
 ### Fase 5: recorte
 
@@ -698,7 +702,7 @@ Comprobado en este PC el 21-12-2026:
 **Sin prisa**
 7. ¿Quieres que la app mantenga por ti la tecla de pulsar para hablar? Es cómodo, pero simula teclado y puede ser delicado con anti-cheat.
 8. ¿Necesitas notas de voz de WhatsApp (Opus)? Añade una dependencia en C.
-9. ~~Nombre.~~ **Metebulla**, de «meter bulla». Una búsqueda web y en GitHub no encontró otra app con ese nombre; falta mirar el registro de marcas.
+9. ~~Nombre.~~ **Quipboard**, de *quip* (ocurrencia) y *clipboard* (portapapeles). Una búsqueda web y en GitHub no encontró otra app con ese nombre (sí un repositorio personal sin actividad); falta mirar el registro de marcas.
 
 ---
 
@@ -712,7 +716,7 @@ Comprobado en este PC el 21-12-2026:
 
 2. **`DisableProtectedAudioDG`.** Microsoft lo menciona como una **clave de prueba**: un APO con manifiesto incrustado puede funcionar con el valor en 1 y dejar de cargar al quitarlo, aunque esté firmado por WHQL. [V: misma página]
    - Equalizer APO documenta el efecto: con `HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Audio\DisableProtectedAudioDG = 1` se desactiva la comprobación de firma y se cargan APO sin firmar. Advierte que las apps que exigen una ruta de audio segura pueden cambiar de comportamiento o **negarse a sonar**. [V: [documentación de Equalizer APO](https://sourceforge.net/p/equalizerapo/wiki/Developer%20documentation/), fuente de terceros]
-   - **Decisión:** solo en una máquina de desarrollo. Metebulla no lo activará en PCs de usuarios, porque debilita la protección de todo el sistema.
+   - **Decisión:** solo en una máquina de desarrollo. Quipboard no lo activará en PCs de usuarios, porque debilita la protección de todo el sistema.
 
 3. **Firma.** Un APO mal firmado puede no cargar cuando hay contenido protegido. [V: página de Microsoft del punto 1]
    - La firma por **atestación** exige certificado EV y cuenta en el programa de hardware, admite controladores en modo usuario y procesa el nivel `PeTrust`. [V: [opciones de firma](https://learn.microsoft.com/en-us/windows-hardware/drivers/dashboard/driver-signing-offerings)]
@@ -739,7 +743,7 @@ Comprobado en este PC el 21-12-2026:
 | D | Presupuestar certificado EV, cuenta de hardware y HLK | El coste compensa |
 | E | Escribir `SalidaApo` detrás de `SalidaAOtros`, manteniendo el cable como opción | Pruebas de las secciones 8 y 12 |
 
-**Alternativa que conviene comparar en C:** un controlador de audio virtual propio, es decir, tu propio "cable". Encaja mejor con el modelo de Windows porque el dispositivo sería tuyo, pero implica código en el núcleo y también firma. El usuario seguiría eligiendo un micrófono, ahora llamado "Metebulla".
+**Alternativa que conviene comparar en C:** un controlador de audio virtual propio, es decir, tu propio "cable". Encaja mejor con el modelo de Windows porque el dispositivo sería tuyo, pero implica código en el núcleo y también firma. El usuario seguiría eligiendo un micrófono, ahora llamado "Quipboard".
 
 ---
 

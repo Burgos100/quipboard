@@ -1,4 +1,4 @@
-# Metebulla
+# Quipboard
 
 Botonera de sonidos (soundboard) para Windows 11. Inspirada en la categoría de Soundpad, con diseño, marca y código propios: no copiar su interfaz, nombre, textos ni recursos.
 
@@ -10,7 +10,9 @@ Botonera de sonidos (soundboard) para Windows 11. Inspirada en la categoría de 
 
 **Fase 1 en curso.** El motor está en `crates/motor`, sin interfaz. `cargo test -p motor` no necesita dispositivos. Con el cable real: `--example verificar` (envía un tono: **no usarlo si el usuario está en una llamada**) y `--example consola` (manual). `verificar` pasó; falta que el usuario desenchufe el USB con `consola`.
 
-**Fase 2 en curso.** App Tauri en `src-tauri/` (`biblioteca.rs` guarda, `main.rs` conecta con el motor) y ventana Svelte en `ui/`. `npm run tauri dev` la abre; `npm run build` debe ir antes de `cargo test --workspace`, que necesita `dist/`. Falta soltar archivos con el ratón, escuchar los volúmenes y el medidor de micrófono.
+**Fases 2, 3 y 4 en curso.** App Tauri en `src-tauri/` (`biblioteca.rs` guarda, `main.rs` conecta con el motor) y ventana Svelte en `ui/`. `npm run tauri dev` la abre; `npm run build` debe ir antes de `cargo test --workspace`, que necesita `dist/`; `npm test` prueba las reglas de atajos. Hechos: botonera, medidor, atajos (`ui/atajos.ts`, `registrar_atajos`) y guardar lo último (`crates/motor/src/captura.rs`). Faltan: soltar archivos con el ratón y escuchar con sonidos reales, atajos dentro de juegos, asistente de primer arranque e instalador.
+
+El nombre es **Quipboard**; antes fue Botonazo y Metebulla. La carpeta local conserva el primero.
 
 Actualiza esta sección al cerrar cada fase.
 

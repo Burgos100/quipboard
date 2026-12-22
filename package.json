@@ -1,11 +1,12 @@
 {
-  "name": "metebulla",
+  "name": "quipboard",
   "private": true,
   "version": "0.1.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "svelte-check && vite build",
+    "test": "node --test ui/*.test.ts",
     "tauri": "tauri"
   },
   "dependencies": {

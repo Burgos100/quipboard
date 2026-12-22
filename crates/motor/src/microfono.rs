@@ -25,6 +25,15 @@ pub struct Salud {
     pub descartes: AtomicU32,
     pub cola_frames: AtomicU32,
     pub deriva_ppm: AtomicI32,
+    /// Bits de un `f32` positivo: ordenados como enteros quedan en el mismo orden.
+    pico: AtomicU32,
+}
+
+impl Salud {
+    /// Pico de voz desde la última consulta, de 0 a 1.
+    pub fn pico(&self) -> f32 {
+        f32::from_bits(self.pico.swap(0, Relaxed))
+    }
 }
 
 /// Lado del hilo que captura.
@@ -62,6 +71,8 @@ pub fn microfono(salud: Arc<Salud>) -> Res<(Entrada, Microfono)> {
 
 impl Entrada {
     pub fn escribir(&mut self, muestras: &[f32]) {
+        let pico = muestras.iter().fold(0.0f32, |p, m| p.max(m.abs())).min(1.0);
+        self.salud.pico.fetch_max(pico.to_bits(), Relaxed);
         // Siempre frames completos: medio frame intercambiaría los canales.
         let n = muestras.len().min(self.cola.slots() & !1);
         if n < muestras.len() {
@@ -175,6 +186,18 @@ mod pruebas {
         }
         assert_eq!(oido, 0.5);
         assert_eq!(salud.cortes.load(Relaxed), 1);
+    }
+
+    #[test]
+    fn el_pico_se_mide_y_se_reinicia() {
+        let salud = Arc::new(Salud::default());
+        let (mut tx, _mic) = microfono(salud.clone()).unwrap();
+        for v in [0.1, -0.6, 0.3] {
+            tx.escribir(&[v; 4]);
+        }
+        assert_eq!([salud.pico(), salud.pico()], [0.6, 0.0]);
+        tx.escribir(&[-3.0, 0.0]);
+        assert_eq!(salud.pico(), 1.0);
     }
 
     #[test]

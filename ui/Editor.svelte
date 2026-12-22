@@ -1,15 +1,17 @@
 <script lang="ts">
   import { untrack } from "svelte";
+  import Atajo from "./Atajo.svelte";
   import { COLORES, type Categoria, type Color, type Sonido } from "./tipos";
 
   interface Props {
     sonido: Sonido;
     categorias: Categoria[];
+    ocupados: string[];
     alGuardar: (cambios: Partial<Sonido>) => void;
     alEliminar: () => void;
     alCerrar: () => void;
   }
-  const { sonido, categorias, alGuardar, alEliminar, alCerrar }: Props = $props();
+  const { sonido, categorias, ocupados, alGuardar, alEliminar, alCerrar }: Props = $props();
 
   // Copia: cancelar no debe cambiar nada.
   let s = $state(untrack(() => ({ ...sonido })));
@@ -19,8 +21,8 @@
 
   function guardar(e: SubmitEvent) {
     e.preventDefault();
-    const { nombre, color, categoria, volumen_db, normalizar, al_repetir } = s;
-    alGuardar({ nombre, color, categoria, volumen_db, normalizar, al_repetir });
+    const { nombre, color, categoria, volumen_db, normalizar, al_repetir, atajo } = s;
+    alGuardar({ nombre, color, categoria, volumen_db, normalizar, al_repetir, atajo });
   }
 </script>
 
@@ -49,13 +51,17 @@
           </label>
         {/each}
       </fieldset>
-      <label class="campo">
-        Categoría
-        <select bind:value={s.categoria}>
-          <option value={null}>Ninguna</option>
-          {#each categorias as c (c.id)}<option value={c.id}>{c.nombre}</option>{/each}
-        </select>
-      </label>
+      <div class="par">
+        <label class="campo">
+          Categoría
+          <select bind:value={s.categoria}>
+            <option value={null}>Ninguna</option>
+            {#each categorias as c (c.id)}<option value={c.id}>{c.nombre}</option>{/each}
+          </select>
+        </label>
+        <Atajo etiqueta="Atajo" clave={s.id} atajo={s.atajo} alCambiar={(a) => (s.atajo = a)}
+          ocupado={!!s.atajo && ocupados.includes(s.atajo)} />
+      </div>
       <label class="campo">
         <span>Volumen propio: {s.volumen_db > 0 ? "+" : ""}{s.volumen_db} dB</span>
         <input type="range" min="-30" max="12" step="1" bind:value={s.volumen_db} />
@@ -106,6 +112,4 @@
   .color:has(:checked) { box-shadow: 0 0 0 3px var(--carcasa), 0 0 0 6px var(--texto); }
 
   .color:has(:focus-visible) { outline: 3px solid var(--texto); outline-offset: 7px; }
-
-  input[type="checkbox"] { width: 17px; height: 17px; margin: 0 6px 0 0; vertical-align: -3px; accent-color: var(--texto); }
 </style>

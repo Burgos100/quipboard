@@ -139,17 +139,47 @@ impl Flujo {
         sigue: &dyn Fn() -> bool,
         recibir: &mut dyn FnMut(&[f32]),
     ) -> Res<()> {
-        let (cliente, evento) = abrir(id, Direction::Capture)?;
+        self.leer(cliente_de(id)?, false, sigue, &mut |m, _| recibir(m), &mut || {})
+    }
+
+    /// Todo lo que suena en el PC menos esta app, con su marca de tiempo. `pulso` se llama a
+    /// menudo aunque no suene nada.
+    pub fn capturar_pc(
+        &self,
+        sigue: &dyn Fn() -> bool,
+        recibir: &mut dyn FnMut(&[f32], u64),
+        pulso: &mut dyn FnMut(),
+    ) -> Res<()> {
+        // `false` = modo EXCLUSIÓN del proceso indicado, aunque la documentación diga otra cosa.
+        let cliente = AudioClient::new_application_loopback_client(std::process::id(), false)?;
+        self.leer(cliente, true, sigue, recibir, pulso)
+    }
+
+    fn leer(
+        &self,
+        cliente: AudioClient,
+        puede_callar: bool,
+        sigue: &dyn Fn() -> bool,
+        recibir: &mut dyn FnMut(&[f32], u64),
+        pulso: &mut dyn FnMut(),
+    ) -> Res<()> {
+        let (cliente, evento) = iniciar(cliente, Direction::Capture)?;
         let lector = cliente.get_audiocaptureclient()?;
-        let mut buf = vec![0f32; cliente.get_buffer_size()? as usize * 2];
+        // Un segundo: al capturar el PC, Windows no informa el tamaño real.
+        let mut buf = vec![0f32; HZ * 2];
         cliente.start_stream()?;
         self.activo();
         while sigue() {
-            evento.wait_for_event(2_000)?;
-            while lector.get_next_packet_size()?.unwrap_or(0) > 0 {
-                let (frames, _) = lector.read_from_device(a_bytes_mut(&mut buf))?;
-                recibir(&buf[..frames as usize * 2]);
+            if puede_callar {
+                let _ = evento.wait_for_event(100);
+            } else {
+                evento.wait_for_event(2_000)?;
             }
+            while lector.get_next_packet_size()?.unwrap_or(0) > 0 {
+                let (frames, info) = lector.read_from_device(a_bytes_mut(&mut buf))?;
+                recibir(&buf[..frames as usize * 2], info.timestamp);
+            }
+            pulso();
         }
         cliente.stop_stream()?;
         Ok(())
@@ -162,7 +192,7 @@ impl Flujo {
         sigue: &dyn Fn() -> bool,
         rellenar: &mut dyn FnMut(&mut Bloque) -> Res<()>,
     ) -> Res<()> {
-        let (cliente, evento) = abrir(id, Direction::Render)?;
+        let (cliente, evento) = iniciar(cliente_de(id)?, Direction::Render)?;
         let escritor = cliente.get_audiorenderclient()?;
         let mut bloque: Bloque = [0.0; BLOQUE * 2];
         cliente.start_stream()?;
@@ -179,8 +209,11 @@ impl Flujo {
     }
 }
 
-fn abrir(id: &str, dir: Direction) -> Res<(AudioClient, Handle)> {
-    let mut cliente = DeviceEnumerator::new()?.get_device(id)?.get_iaudioclient()?;
+fn cliente_de(id: &str) -> Res<AudioClient> {
+    Ok(DeviceEnumerator::new()?.get_device(id)?.get_iaudioclient()?)
+}
+
+fn iniciar(mut cliente: AudioClient, dir: Direction) -> Res<(AudioClient, Handle)> {
     let formato = WaveFormat::new(32, 32, SampleType::Float, HZ, 2, None);
     let modo = StreamMode::EventsShared { autoconvert: true, buffer_duration_hns: 0 };
     cliente.initialize_client(&formato, dir, modo, None)?;

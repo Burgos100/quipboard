@@ -2,10 +2,12 @@
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
   import { getCurrentWebview } from "@tauri-apps/api/webview";
+  import { tick } from "svelte";
   import { open } from "@tauri-apps/plugin-dialog";
   import Ajustes from "./Ajustes.svelte";
   import Boton from "./Boton.svelte";
   import Editor from "./Editor.svelte";
+  import Medidor from "./Medidor.svelte";
   import { ESTADOS, type Categoria, type Estado, type Fallo, type Sonido, type Vista } from "./tipos";
 
   let vista: Vista | undefined = $state();
@@ -16,6 +18,11 @@
   let categoriaAbierta: { id: string | null; nombre: string } | undefined = $state();
   let verAjustes = $state(false);
   let verBandeja = $state(false);
+  let verCaptura = $state(false);
+  let nivel = $state(0);
+  /** La página no se entera por sí sola de que su ventana está escondida. */
+  let visible = true;
+  let mensaje = $state("");
   let arrastrando = $state(false);
   let importando = $state(0);
   let avisos: string[] = $state([]);
@@ -86,6 +93,22 @@
     invoke("volumenes", { mi, demas, guardar }).catch(avisar);
   }
 
+  /** Encenderla se explica antes: graba también a otras personas. */
+  function capturar(activa: boolean) {
+    if (activa) verCaptura = true;
+    else cambiar("activar_captura", { activa });
+  }
+
+  async function mostrarGuardado(id: string) {
+    elegida = null;
+    busqueda = "";
+    await cargar();
+    await tick();
+    document.getElementById(`s-${id}`)?.scrollIntoView({ block: "center" });
+    mensaje = `Guardado: «${vista?.sonidos.find((s) => s.id === id)?.nombre}»`;
+    setTimeout(() => (mensaje = ""), 4000);
+  }
+
   function cerrarEditor() {
     const { id } = editando!;
     editando = undefined;
@@ -103,6 +126,16 @@
   invoke<Estado>("estado").then((e) => (estado = e));
   listen<{ id: string; ms: number }>("suena", (e) => marcar(e.payload.id, e.payload.ms));
   listen("corte", () => (sonando = {}));
+  listen("cambio", () => cargar().catch(avisar));
+  listen<string>("aviso", (e) => avisar(e.payload));
+  listen<string>("guardado", (e) => mostrarGuardado(e.payload).catch(avisar));
+  listen<boolean>("visible", (e) => (visible = e.payload));
+  setInterval(async () => {
+    if (!visible) return;
+    const pico = await invoke<number>("nivel_microfono");
+    // De -60 a 0 dB; baja poco a poco para que se pueda leer.
+    nivel = Math.max((20 * Math.log10(pico) + 60) / 60, nivel - 0.06, 0);
+  }, 80);
   listen("explicar_bandeja", () => (verBandeja = true));
   getCurrentWebview().onDragDropEvent(({ payload: p }) => {
     arrastrando = p.type === "enter" || p.type === "over";
@@ -112,11 +145,12 @@
 
 <div class="carcasa">
   <header>
-    <h1>Metebulla</h1>
+    <h1>Quipboard</h1>
     <button class={["estado", { vivo: estado === "en_vivo" }]} onclick={() => (verAjustes = true)}>
       <span class="piloto" aria-hidden="true"></span>{ESTADOS[estado].titulo}
     </button>
-    <button class="plano" onclick={() => (verAjustes = true)}>Sonido</button>
+    <Medidor {nivel} />
+    <button class="plano" onclick={() => (verAjustes = true)}>Ajustes</button>
     <button class="fuerte" onclick={elegirArchivos}>Agregar</button>
   </header>
 
@@ -161,6 +195,7 @@
           <Boton
             sonido={s}
             suena={sonando[s.id]}
+            ocupado={!!s.atajo && !!vista?.ocupados.includes(s.atajo)}
             alPulsar={() => invoke("sonar", { id: s.id }).catch(avisar)}
             alEditar={() => (editando = s)}
           />
@@ -177,6 +212,8 @@
     {/if}
   </main>
 
+  {#if mensaje}<p class="mensaje" role="status">{mensaje}</p>{/if}
+
   {#if vista}
     <footer>
       <label>
@@ -189,6 +226,13 @@
         <input type="range" min="0" max="1" step="0.01" bind:value={vista.ajustes.volumen_demas}
           oninput={() => volumen(false)} onchange={() => volumen(true)} />
       </label>
+      {#if vista.ajustes.captura}
+        <button class="plano guardar vivo" onclick={() => invoke("guardar_ultimo").catch(avisar)}>
+          <span class="piloto" aria-hidden="true"></span>Guardar los últimos 10 s
+        </button>
+      {:else}
+        <button class="plano guardar" onclick={() => capturar(true)}>Guardar lo último…</button>
+      {/if}
       <button class="cortar" onclick={() => invoke("cortar_todo").catch(avisar)}>Cortar todo</button>
     </footer>
   {/if}
@@ -198,6 +242,7 @@
   <Editor
     sonido={editando}
     categorias={vista?.categorias ?? []}
+    ocupados={vista?.ocupados ?? []}
     alGuardar={(cambios) => cambiar("editar_sonido", { id: cerrarEditor(), cambios })}
     alEliminar={() => {
       const id = cerrarEditor();
@@ -209,7 +254,8 @@
 {/if}
 
 {#if verAjustes && vista}
-  <Ajustes ajustes={vista.ajustes} {estado} alFallar={avisar} alCerrar={() => (verAjustes = false)} />
+  <Ajustes ajustes={vista.ajustes} ocupados={vista.ocupados} {estado} {nivel} alCapturar={capturar}
+    alFallar={avisar} alCerrar={() => (verAjustes = false)} />
 {/if}
 
 {#if categoriaAbierta}
@@ -237,10 +283,30 @@
   </dialog>
 {/if}
 
+{#if verCaptura}
+  <dialog {@attach modal} onclose={() => (verCaptura = false)} aria-labelledby="titulo-captura">
+    <div class="contenido">
+      <h2 id="titulo-captura">Guardar lo último que sonó</h2>
+      <p>
+        Quipboard recordará los últimos 10 segundos de lo que suena en tu PC: juegos, videos y también
+        las voces de tus amigos. Tu micrófono no se graba. Nada llega al disco hasta que tú lo guardes.
+      </p>
+      <p>Avisa a los demás antes de grabarlos, y desactívalo en llamadas privadas o de trabajo.</p>
+      <div class="acciones">
+        <button class="plano" onclick={() => (verCaptura = false)}>Ahora no</button>
+        <button class="fuerte" onclick={() => {
+          verCaptura = false;
+          cambiar("activar_captura", { activa: true });
+        }}>Activar</button>
+      </div>
+    </div>
+  </dialog>
+{/if}
+
 {#if verBandeja}
   <dialog {@attach modal} onclose={() => (verBandeja = false)} aria-labelledby="titulo-bandeja">
     <div class="contenido">
-      <h2 id="titulo-bandeja">Metebulla seguirá abierto</h2>
+      <h2 id="titulo-bandeja">Quipboard seguirá abierto</h2>
       <p>
         Tu voz pasa por aquí: si se cierra del todo, tus amigos dejan de oírte. Quedará junto al reloj.
         Para salir de verdad, haz clic derecho en su icono y vuelve a elegir tu micrófono en Discord.
@@ -287,19 +353,6 @@
   }
 
   .estado:hover { background: #ffffff12; }
-
-  .piloto {
-    width: 12px;
-    height: 12px;
-    border: 2px solid var(--texto);
-    border-radius: 50%;
-  }
-
-  .vivo .piloto {
-    background: var(--luz);
-    border-color: var(--luz);
-    box-shadow: 0 0 10px var(--luz);
-  }
 
   .avisos {
     display: flex;
@@ -373,9 +426,18 @@
 
   .grande { font: 800 44px/1 var(--condensada); }
 
-  footer { gap: 28px; }
+  footer { flex-wrap: wrap; gap: 14px 24px; }
 
-  footer label { flex: 1; min-width: 0; }
+  footer label { flex: 1 1 130px; min-width: 0; }
+
+  .guardar { display: flex; gap: 9px; align-items: center; padding-block: 12px; }
+
+  .mensaje {
+    padding: 10px 22px;
+    font-weight: 600;
+    color: var(--tinta);
+    background: var(--texto);
+  }
 
   .cortar {
     padding: 14px 22px;
@@ -392,7 +454,7 @@
 
   @media (max-width: 620px) {
     header, nav, footer { padding-inline: 14px; }
-    footer { gap: 14px; }
+    header { flex-wrap: wrap; }
     main { padding: 14px; }
   }
 </style>

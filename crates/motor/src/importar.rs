@@ -31,8 +31,12 @@ pub fn db_a_lineal(db: f32) -> f32 {
 
 pub fn importar(ruta: &Path) -> Res<Importado> {
     let (estereo, hz) = decodificar(ruta)?;
-    let estereo = remuestrear(estereo, hz)?;
-    let ganancia_db = ganancia(&estereo)? as f32;
+    preparar(&remuestrear(estereo, hz)?)
+}
+
+/// De audio ya a 48 kHz y estéreo a lo que se guarda.
+pub(crate) fn preparar(estereo: &[f32]) -> Res<Importado> {
+    let ganancia_db = ganancia(estereo)? as f32;
     let muestras =
         estereo.iter().map(|m| (m * 32_768.0).round().clamp(-32_768.0, 32_767.0) as i16).collect();
     Ok(Importado { muestras, ganancia_db })

@@ -5,7 +5,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use motor::HZ;
-use motor::importar::importar;
+use motor::importar::{Importado, importar};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -59,6 +59,8 @@ pub struct Sonido {
     pub ganancia_normalizacion_db: f32,
     pub normalizar: bool,
     pub al_repetir: Repetir,
+    #[serde(default)]
+    pub atajo: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -76,6 +78,7 @@ pub struct Cambios {
     volumen_db: f32,
     normalizar: bool,
     al_repetir: Repetir,
+    atajo: Option<String>,
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -94,6 +97,10 @@ pub struct Ajustes {
     pub microfono: Option<String>,
     pub auriculares: Option<String>,
     pub bandeja_explicada: bool,
+    /// Recordar los últimos segundos de lo que suena en el PC. Apagado hasta que el usuario lo pida.
+    pub captura: bool,
+    pub atajo_cortar: Option<String>,
+    pub atajo_guardar: Option<String>,
 }
 
 impl Default for Ajustes {
@@ -104,8 +111,18 @@ impl Default for Ajustes {
             microfono: None,
             auriculares: None,
             bandeja_explicada: false,
+            captura: false,
+            atajo_cortar: None,
+            atajo_guardar: None,
         }
     }
+}
+
+/// Un atajo asignado: `clave` es el id del sonido, `cortar` o `guardar`.
+pub struct Atajo {
+    pub clave: String,
+    pub nombre: String,
+    pub atajo: String,
 }
 
 pub struct Biblioteca {
@@ -215,7 +232,7 @@ impl Biblioteca {
         let solo_lectura = datos.version > VERSION;
         if solo_lectura {
             aviso = Some(
-                "Esta biblioteca es de una versión más nueva de Metebulla. Puedes usarla, pero los \
+                "Esta biblioteca es de una versión más nueva de Quipboard. Puedes usarla, pero los \
                  cambios no se guardarán."
                     .into(),
             );
@@ -239,6 +256,22 @@ impl Biblioteca {
         self.datos.sonidos.iter().find(|s| s.id == id).ok_or("Ese sonido ya no existe.".into())
     }
 
+    pub fn atajos(&self) -> Vec<Atajo> {
+        let a = &self.ajustes;
+        let generales = [
+            ("cortar", "Cortar todo", &a.atajo_cortar),
+            ("guardar", "Guardar lo último", &a.atajo_guardar),
+        ];
+        generales
+            .into_iter()
+            .map(|(c, n, a)| (c.to_string(), n, a))
+            .chain(self.sonidos().iter().map(|s| (s.id.to_string(), s.nombre.as_str(), &s.atajo)))
+            .filter_map(|(clave, nombre, atajo)| {
+                Some(Atajo { clave, nombre: nombre.into(), atajo: atajo.clone()? })
+            })
+            .collect()
+    }
+
     pub fn ruta(&self, id: Uuid) -> PathBuf {
         self.carpeta.join("sonidos").join(format!("{id}.wav"))
     }
@@ -246,7 +279,7 @@ impl Biblioteca {
     /// Aplica un cambio solo si queda guardado: la memoria y el disco nunca difieren.
     fn cambiar(&mut self, f: impl FnOnce(&mut Datos) -> Res<()>) -> Res<()> {
         if self.solo_lectura {
-            return Err("La biblioteca es de una versión más nueva; actualiza Metebulla.".into());
+            return Err("La biblioteca es de una versión más nueva; actualiza Quipboard.".into());
         }
         let mut nuevos = self.datos.clone();
         f(&mut nuevos)?;
@@ -260,7 +293,7 @@ impl Biblioteca {
     }
 
     /// Registra un audio ya preparado con `preparar`.
-    pub fn agregar(&mut self, nuevo: Preparado, categoria: Option<Uuid>) -> Res<()> {
+    pub fn agregar(&mut self, nuevo: Preparado, categoria: Option<Uuid>) -> Res<Uuid> {
         let id = Uuid::new_v4();
         let ruta = self.ruta(id);
         let r = escribir_wav(&ruta, &nuevo.muestras).and_then(|()| {
@@ -275,6 +308,7 @@ impl Biblioteca {
                     ganancia_normalizacion_db: nuevo.ganancia_db,
                     normalizar: true,
                     al_repetir: Repetir::default(),
+                    atajo: None,
                 });
                 Ok(())
             })
@@ -282,7 +316,7 @@ impl Biblioteca {
         if r.is_err() {
             let _ = fs::remove_file(ruta);
         }
-        r
+        r.map(|()| id)
     }
 
     pub fn editar(&mut self, id: Uuid, c: Cambios) -> Res<()> {
@@ -300,6 +334,7 @@ impl Biblioteca {
             s.volumen_db = if c.volumen_db.is_finite() { c.volumen_db.clamp(-30.0, 12.0) } else { 0.0 };
             s.normalizar = c.normalizar;
             s.al_repetir = c.al_repetir;
+            s.atajo = c.atajo;
             Ok(())
         })
     }
@@ -363,17 +398,23 @@ pub struct Preparado {
     ganancia_db: f32,
 }
 
+impl Preparado {
+    pub fn new(nombre: &str, audio: Importado) -> Self {
+        Self {
+            nombre: nombre_valido(nombre).unwrap_or_else(|_| "Sin nombre".into()),
+            muestras: audio.muestras,
+            ganancia_db: audio.ganancia_db,
+        }
+    }
+}
+
 /// Decodifica un archivo del usuario. Es lento: se hace sin bloquear la biblioteca.
 pub fn preparar(ruta: &Path) -> Res<Preparado> {
     // Un archivo malicioso o roto puede hacer fallar al decodificador; no debe caer la app.
     let importado = std::panic::catch_unwind(|| importar(ruta).map_err(|e| e.to_string()))
         .map_err(|_| "El archivo está dañado.")??;
     let nombre = ruta.file_stem().map(|n| n.to_string_lossy().replace('_', " ")).unwrap_or_default();
-    Ok(Preparado {
-        nombre: nombre_valido(&nombre).unwrap_or_else(|_| "Sin nombre".into()),
-        muestras: importado.muestras,
-        ganancia_db: importado.ganancia_db,
-    })
+    Ok(Preparado::new(&nombre, importado))
 }
 
 #[cfg(test)]
@@ -384,7 +425,7 @@ mod pruebas {
 
     impl Carpeta {
         fn new() -> Self {
-            Self(std::env::temp_dir().join(format!("metebulla-{}", Uuid::new_v4())))
+            Self(std::env::temp_dir().join(format!("quipboard-{}", Uuid::new_v4())))
         }
         fn abrir(&self) -> Biblioteca {
             Biblioteca::abrir(self.0.clone()).unwrap()
@@ -416,9 +457,10 @@ mod pruebas {
         b.agregar(audio("Bocina"), Some(memes)).unwrap();
         let id = b.sonidos()[0].id;
         let cambios = r#"{"nombre":"Corneta","color":"hielo","categoria":null,"volumen_db":99,
-            "normalizar":false,"al_repetir":"detener"}"#;
+            "normalizar":false,"al_repetir":"detener","atajo":"Numpad1"}"#;
         b.editar(id, serde_json::from_str(cambios).unwrap()).unwrap();
         b.ajustes.volumen_mi = 0.25;
+        b.ajustes.atajo_cortar = Some("F9".into());
         b.guardar_ajustes().unwrap();
 
         let b = c.abrir();
@@ -429,6 +471,21 @@ mod pruebas {
         assert_eq!(b.ajustes.volumen_mi, 0.25);
         assert_eq!(leer_wav(&b.ruta(id)).unwrap(), vec![100; HZ * 2]);
         assert!(b.aviso.is_none());
+        let atajos: Vec<_> = b.atajos().into_iter().map(|a| (a.clave, a.atajo)).collect();
+        assert_eq!(atajos, [("cortar".into(), "F9".into()), (id.to_string(), "Numpad1".into())]);
+    }
+
+    #[test]
+    fn abre_una_biblioteca_anterior_a_los_atajos() {
+        let c = Carpeta::new();
+        c.abrir().agregar(audio("Uno"), None).unwrap();
+        let ruta = c.archivo("biblioteca.json");
+        let mut v: serde_json::Value = serde_json::from_slice(&fs::read(&ruta).unwrap()).unwrap();
+        v["sonidos"][0].as_object_mut().unwrap().remove("atajo").unwrap();
+        fs::write(&ruta, v.to_string()).unwrap();
+        let b = c.abrir();
+        assert_eq!(nombres(&b), ["Uno"]);
+        assert!(b.aviso.is_none() && b.atajos().is_empty());
     }
 
     #[test]

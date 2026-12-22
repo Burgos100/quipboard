@@ -1,4 +1,4 @@
-//! Fase 0 de Botonazo: demostrar lo difícil antes de hacer la app. Ver PLAN.md, sección 14.
+//! Fase 0 de Quipboard: demostrar lo difícil antes de hacer la app. Ver PLAN.md, sección 14.
 
 mod anillo;
 mod audio;
