@@ -43,7 +43,7 @@ Si tus amigos te oyen a ti pero no a los sonidos, desactiva la supresión de rui
 
 ## Importar de Discord
 
-1. Copia en Discord la lista de tus sonidos con el plugin de Quipboard para Vencord, que va aparte y aún no está publicado. También sirve el enlace de un solo sonido (`https://cdn.discordapp.com/soundboard-sounds/…`).
+1. Copia en Discord la lista de tus sonidos con el [plugin de Quipboard para Vencord](https://github.com/Burgos100/quipboard-vencord): escribe `/quipboard` en cualquier chat. También sirve el enlace de un solo sonido (`https://cdn.discordapp.com/soundboard-sounds/…`).
 2. En Quipboard, abre **Importar de Discord** y pégala.
 3. Escucha, marca los que quieras y agrégalos. Quedan en una categoría con el nombre de su servidor.
 
