@@ -1,10 +1,12 @@
 <script lang="ts" module>
+  import type { NombreIcono } from "./Icono.svelte";
+
   export interface Seccion {
     id: string;
     nombre: string;
     icono?: string | null;
-    favoritos?: boolean;
-    sueltos?: boolean;
+    /** Si no hay imagen; sin ninguno de los dos van las iniciales. */
+    dibujo?: NombreIcono;
   }
 </script>
 
@@ -66,10 +68,8 @@
         onclick={() => ir(s.id)} oncontextmenu={() => alMenu?.(s)}>
         {#if s.icono}
           <img src={s.icono} alt="" loading="lazy" draggable="false" />
-        {:else if s.favoritos}
-          <Icono nombre="estrella" lleno />
-        {:else if s.sueltos}
-          <Icono nombre="nota" />
+        {:else if s.dibujo}
+          <Icono nombre={s.dibujo} lleno={s.dibujo === "estrella"} />
         {:else}
           {iniciales(s.nombre)}
         {/if}

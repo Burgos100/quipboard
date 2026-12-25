@@ -6,6 +6,7 @@ publish = false
 
 [dependencies]
 ebur128 = "0.1.11"
+nnnoiseless = { version = "0.5.2", default-features = false }
 rtrb = "0.4.1"
 rubato = "5.1.1"
 symphonia = { version = "0.6.1", features = ["aac", "isomp4", "mp3"] }

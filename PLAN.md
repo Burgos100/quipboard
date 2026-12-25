@@ -30,6 +30,7 @@ Botonera de sonidos para Windows 11. Plan redactado el 21-12-2026.
 | **Guardar lo último que sonó (10 s)** | x | | |
 | Recorte con forma de onda (hecho) | | x | |
 | Rueda de sonidos (hecha y probada por el usuario) | | x | |
+| Más usados, efectos por sonido y mando desde el celular (hechos) | | x | |
 | Instalador público firmado | | x | |
 | Pulsar por ti la tecla de "pulsar para hablar" | | | por decidir (sección 16) |
 | Audios Opus en contenedor OGG | x | | |
@@ -39,7 +40,7 @@ Botonera de sonidos para Windows 11. Plan redactado el 21-12-2026.
 ### Queda fuera
 
 - Cuentas, nube, tienda o buscador de sonidos en línea, telemetría.
-- Efectos de voz, reducción de ruido, ecualizador.
+- Efectos sobre la voz (los de cada sonido sí existen), ecualizador.
 - Windows 10, macOS y Linux.
 - Descarga de audio de YouTube o Spotify.
 - Copiar la interfaz, el nombre, los textos o los recursos de Soundpad. Solo se comparte la categoría.
@@ -675,6 +676,24 @@ VB-CABLE dentro del instalador; sonidos cargados al abrir; reserva de voz que cr
 - [x] Una actualización alterada se rechaza y una bien firmada lanza su instalador. (Con un instalador de mentira.)
 - [ ] Instalar VB-CABLE desde la guía en un Windows sin él.
 - [ ] Actualizar de verdad de una versión publicada a la siguiente.
+
+### Versión 0.7 (22-12-2026)
+
+Más usados, efectos por sonido (tono y velocidad por separado con WSOLA, eco y saturado) y mando desde el celular.
+
+El mando es un servidor web propio y mínimo (`celular.rs`), apagado por defecto, en el puerto 48770. La página es pública; tocar o ver sonidos exige una clave al azar que va en el código QR, tras el `#`, y viaja en una cabecera propia: así otra web no puede usarla. Solo acepta direcciones de red local. Va por HTTP sin cifrar: quien espíe el wifi puede ver la clave y tocar sonidos, nada más.
+
+- [x] Sin clave, o con una anterior, no se ve ni se toca nada; apagar cierra el puerto.
+- [x] El tono y la velocidad no se afectan entre sí, medido con tonos puros.
+- [ ] Un celular de verdad, con el firewall de Windows.
+- [ ] Los efectos, de oído y con sonidos reales.
+
+### Versión 0.7.1 (22-12-2026)
+
+Dos sonidos del usuario no llegaban enteros a Discord. Sus archivos son idénticos a los originales. Krisp (`full_NC`) y su detector de voz estaban activos esa tarde. RNNoise, un filtro del mismo tipo, apaga uno de ellos justo a la mitad, como lo describió el usuario; el otro, casi todo bajo 200 Hz, lo deja pasar. No hay forma fiable de que un filtro así respete los sonidos ya mezclados: por eso Quipboard limpia la voz antes de sumarlos (`nnnoiseless`, 10 ms de retraso, 0,4 % de un núcleo) y Discord queda sin filtros.
+
+- [x] Voz sintética con ruido grave: el ruido baja unos 37 dB y la voz queda igual. Con siseo blanco baja solo de 3 a 14 dB.
+- [ ] Con el micrófono del usuario y sin filtros en Discord.
 
 ### Fase 7: versión 1.0
 

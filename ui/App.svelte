@@ -6,15 +6,17 @@
   import { open } from "@tauri-apps/plugin-dialog";
   import Ajustes from "./Ajustes.svelte";
   import { nombreAtajo } from "./atajos.ts";
+  import Celular from "./Celular.svelte";
   import Discord from "./Discord.svelte";
   import Editor from "./Editor.svelte";
   import Ficha from "./Ficha.svelte";
   import Guia, { PASOS } from "./Guia.svelte";
   import Icono from "./Icono.svelte";
   import Medidor from "./Medidor.svelte";
-  import Panel, { type Seccion } from "./Panel.svelte";
+  import Panel from "./Panel.svelte";
+  import { agrupar, masUsados } from "./secciones.ts";
   import Temas from "./Temas.svelte";
-  import { ESTADOS, plano, suenaMs, type Agregado, type Categoria, type Estado, type Sonido, type Vista } from "./tipos";
+  import { ESTADOS, suenaMs, type Agregado, type Categoria, type Estado, type Sonido, type Vista } from "./tipos";
 
   let vista: Vista | undefined = $state();
   let estado: Estado = $state("en_vivo");
@@ -23,6 +25,7 @@
   let categoriaAbierta: { id: string | null; nombre: string } | undefined = $state();
   let verAjustes = $state(false);
   let verTemas = $state(false);
+  let verCelular = $state(false);
   let verBandeja = $state(false);
   let verCaptura = $state(false);
   let verGuia = $state(false);
@@ -40,24 +43,15 @@
   let sonando: Record<string, { turno: number; ms: number }> = $state({});
   let turno = 0;
 
-  /** `categoria` falta en las secciones donde no se puede soltar un audio. */
-  type Grupo = Seccion & { sonidos: Sonido[]; categoria?: Categoria };
+  let usados: string[] = $state.raw([]);
 
-  const secciones = $derived.by((): Grupo[] => {
-    if (!vista?.sonidos.length) return [];
-    const { sonidos, categorias } = vista;
-    if (busqueda.trim()) {
-      const hallados = sonidos.filter((s) => plano(s.nombre).includes(plano(busqueda)));
-      return hallados.length ? [{ id: "busqueda", nombre: "Resultados de la búsqueda", sueltos: true, sonidos: hallados }] : [];
-    }
-    const favoritos = sonidos.filter((s) => s.favorito);
-    const sueltos = sonidos.filter((s) => !s.categoria);
-    return [
-      ...(favoritos.length ? [{ id: "favoritos", nombre: "Favoritos", favoritos: true, sonidos: favoritos }] : []),
-      ...categorias.map((c) => ({ ...c, categoria: c, sonidos: sonidos.filter((s) => s.categoria === c.id) })),
-      ...(sueltos.length ? [{ id: "sueltos", nombre: "Sin categoría", sueltos: true, sonidos: sueltos }] : []),
-    ];
-  });
+  const secciones = $derived(vista ? agrupar(vista.sonidos, vista.categorias, usados, busqueda) : []);
+
+  /** Solo cuando nadie está por pulsar: reordenar movería el botón bajo el cursor. */
+  function ordenarUsados() {
+    const nuevos = masUsados(vista?.sonidos ?? []);
+    if (nuevos.join() !== usados.join()) usados = nuevos;
+  }
 
   function duracion(ms: number) {
     const s = ms / 1000;
@@ -69,6 +63,7 @@
 
   async function cargar() {
     vista = await invoke<Vista>("abrir_biblioteca");
+    ordenarUsados();
   }
 
   /** Ejecuta un cambio y aplica solo lo que cambió. Si falla, vuelve a leer todo: se ve lo guardado. */
@@ -174,7 +169,12 @@
     .catch(avisar);
   listen<Estado>("estado", (e) => (estado = e.payload));
   invoke<Estado>("estado").then((e) => (estado = e));
-  listen<{ id: string; ms: number }>("suena", (e) => marcar(e.payload.id, e.payload.ms));
+  listen<{ id: string; ms: number }>("suena", ({ payload: { id, ms } }) => {
+    marcar(id, ms);
+    const s = vista?.sonidos.find((s) => s.id === id);
+    if (s && ms) s.usos++;
+    if (!document.hasFocus()) ordenarUsados();
+  });
   listen("corte", () => (sonando = {}));
   listen<Pick<Vista, "ajustes" | "ocupados">>("cambio", (e) => vista && Object.assign(vista, e.payload));
   listen<string>("aviso", (e) => avisar(e.payload));
@@ -204,6 +204,8 @@
   });
 </script>
 
+<svelte:window onblur={ordenarUsados} />
+
 <div class="carcasa">
   <header>
     <h1>Quipboard</h1>
@@ -211,6 +213,7 @@
       <span class="piloto" aria-hidden="true"></span>{ESTADOS[estado].titulo}
     </button>
     <Medidor {nivel} />
+    <button class="plano" onclick={() => (verCelular = true)}>Celular</button>
     <button class="plano" onclick={() => (verTemas = true)}>Tema</button>
     <button class="plano" onclick={() => (verAjustes = true)}>Ajustes</button>
   </header>
@@ -234,7 +237,7 @@
       </div>
     </main>
   {:else}
-    <main class={{ arrastrando }}>
+    <main class={{ arrastrando }} onpointerleave={ordenarUsados}>
       <Panel {secciones} etiqueta="Categorías" alMenu={(s) => s.categoria && editarCategoria(s.categoria)}>
         {#snippet barra()}
           <input type="search" placeholder="Buscar el sonido ideal" aria-label="Buscar sonidos" bind:value={busqueda} />
@@ -360,6 +363,8 @@
     }}
     alFallar={avisar} alCerrar={() => (verAjustes = false)} />
 {/if}
+
+{#if verCelular && vista}<Celular clave={vista.ajustes.celular} alCerrar={() => (verCelular = false)} />{/if}
 
 {#if verTemas}<Temas alCerrar={() => (verTemas = false)} />{/if}
 
@@ -524,7 +529,9 @@
 
   @media (max-width: 620px) {
     header, footer { padding-inline: 14px; }
-    header { flex-wrap: wrap; }
-    header > :global([role="meter"]) { flex: 1 1 30px; }
+    header { flex-wrap: wrap; gap: 6px; }
+    header button { padding-inline: 8px; }
+    /* Ajustes también lo muestra. */
+    header > :global([role="meter"]) { display: none; }
   }
 </style>

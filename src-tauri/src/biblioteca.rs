@@ -1,10 +1,11 @@
 //! Sonidos, categorías y ajustes en disco. Perder la biblioteca del usuario es el peor fallo posible.
 
+use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-use motor::HZ;
+use motor::{HZ, efectos};
 use motor::importar::{Importado, ganancia_de, importar, importar_datos};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -53,6 +54,50 @@ pub enum Repetir {
     Detener,
 }
 
+/// Cómo se transforma al cargarlo. Igual que el recorte, no toca el archivo.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(default)]
+pub struct Efectos {
+    /// En semitonos.
+    tono: i8,
+    velocidad: f32,
+    eco: bool,
+    saturar: bool,
+}
+
+impl Default for Efectos {
+    fn default() -> Self {
+        Self { tono: 0, velocidad: 1.0, eco: false, saturar: false }
+    }
+}
+
+impl Efectos {
+    pub fn valido(self) -> Self {
+        let velocidad = if self.velocidad.is_finite() { self.velocidad.clamp(0.5, 2.0) } else { 1.0 };
+        Self { tono: self.tono.clamp(-12, 12), velocidad, ..self }
+    }
+
+    fn aplicar(self, muestras: Vec<i16>) -> Res<Vec<i16>> {
+        if self == Self::default() {
+            return Ok(muestras);
+        }
+        let mut v: Vec<f32> = muestras.iter().map(|m| f32::from(*m) / 32_768.0).collect();
+        if self.tono != 0 || self.velocidad != 1.0 {
+            v = efectos::tono_y_velocidad(v, self.tono.into(), self.velocidad)
+                .map_err(|e| format!("No se pudo aplicar el efecto: {e}"))?;
+        }
+        if self.saturar {
+            efectos::saturar(&mut v);
+        }
+        if self.eco {
+            efectos::eco(&mut v);
+        }
+        // El eco se suma al original: si no cabe, baja todo en vez de recortar las puntas.
+        let pico = v.iter().fold(1f32, |p, m| p.max(m.abs()));
+        Ok(v.into_iter().map(|m| (m / pico * 32_767.0) as i16).collect())
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Sonido {
     pub id: Uuid,
@@ -77,11 +122,15 @@ pub struct Sonido {
     /// El archivo se guarda entero: el recorte siempre se puede deshacer.
     #[serde(default)]
     pub recorte: Option<Recorte>,
+    #[serde(default)]
+    pub efectos: Efectos,
 }
 
 impl Sonido {
     pub fn suena_ms(&self) -> u32 {
-        self.recorte.map_or(self.duracion_ms, |(desde, hasta)| hasta.saturating_sub(desde))
+        let base = self.recorte.map_or(self.duracion_ms, |(desde, hasta)| hasta.saturating_sub(desde));
+        let cola = if self.efectos.eco { efectos::COLA_ECO_MS } else { 0 };
+        (base as f32 / self.efectos.velocidad) as u32 + cola
     }
 }
 
@@ -109,6 +158,8 @@ pub struct Cambios {
     favorito: bool,
     #[serde(default)]
     recorte: Option<Recorte>,
+    #[serde(default)]
+    efectos: Efectos,
 }
 
 /// Lo que se sabe de un sonido elegido en la pantalla de Discord.
@@ -136,12 +187,16 @@ pub struct Ajustes {
     pub volumen_demas: f32,
     pub microfono: Option<String>,
     pub auriculares: Option<String>,
+    /// Quitar el ruido de fondo del micrófono, para no necesitar el filtro de Discord.
+    pub limpiar_voz: bool,
     pub bandeja_explicada: bool,
     /// Recordar los últimos segundos de lo que suena en el PC. Apagado hasta que el usuario lo pida.
     pub captura: bool,
     pub atajo_cortar: Option<String>,
     pub atajo_guardar: Option<String>,
     pub atajo_rueda: Option<String>,
+    /// Clave de los celulares que pueden usarse de mando. Sin ella, el servidor está apagado.
+    pub celular: Option<Uuid>,
     /// Paso pendiente de la guía de primer arranque; al terminar pasa del último.
     pub guia: u8,
 }
@@ -153,11 +208,13 @@ impl Default for Ajustes {
             volumen_demas: 0.8,
             microfono: None,
             auriculares: None,
+            limpiar_voz: false,
             bandeja_explicada: false,
             captura: false,
             atajo_cortar: None,
             atajo_guardar: None,
             atajo_rueda: None,
+            celular: None,
             guia: 0,
         }
     }
@@ -177,6 +234,9 @@ pub struct Biblioteca {
     /// Algo que el usuario debe saber sobre lo que pasó al abrir.
     pub aviso: Option<String>,
     solo_lectura: bool,
+    /// Cuántas veces se tocó cada sonido. Va en su propio archivo: cambia mucho y se puede perder.
+    usos: HashMap<Uuid, u32>,
+    usos_sin_guardar: bool,
 }
 
 // ---------- Archivos ----------
@@ -301,7 +361,11 @@ impl Biblioteca {
             Leido::Bien(a) => a,
             _ => Ajustes::default(),
         };
-        Ok(Self { carpeta, datos, ajustes, aviso, solo_lectura })
+        let usos = match leer(&carpeta.join("usos.json")) {
+            Leido::Bien(u) => u,
+            _ => HashMap::new(),
+        };
+        Ok(Self { carpeta, datos, ajustes, aviso, solo_lectura, usos, usos_sin_guardar: false })
     }
 
     pub fn sonidos(&self) -> &[Sonido] {
@@ -314,6 +378,22 @@ impl Biblioteca {
 
     pub fn sonido(&self, id: Uuid) -> Res<&Sonido> {
         self.datos.sonidos.iter().find(|s| s.id == id).ok_or("Ese sonido ya no existe.".into())
+    }
+
+    pub fn usos(&self, id: Uuid) -> u32 {
+        self.usos.get(&id).copied().unwrap_or(0)
+    }
+
+    pub fn contar_uso(&mut self, id: Uuid) {
+        *self.usos.entry(id).or_default() += 1;
+        self.usos_sin_guardar = true;
+    }
+
+    pub fn guardar_usos(&mut self) {
+        if std::mem::take(&mut self.usos_sin_guardar) {
+            // Si falla, se intenta de nuevo con el próximo sonido: no vale la pena avisar.
+            let _ = guardar(&self.carpeta.join("usos.json"), &self.usos);
+        }
     }
 
     pub fn atajos(&self) -> Vec<Atajo> {
@@ -399,6 +479,7 @@ impl Biblioteca {
                     favorito: false,
                     discord: None,
                     recorte: None,
+                    efectos: Efectos::default(),
                 };
                 completar(d, &mut s);
                 d.sonidos.push(s);
@@ -416,10 +497,11 @@ impl Biblioteca {
         let actual = self.sonido(id)?;
         let recorte = recorte_valido(c.recorte, actual.duracion_ms);
         // El volumen parejo se mide sobre lo que de verdad suena.
-        let ganancia_db = if recorte == actual.recorte {
+        let efectos = c.efectos.valido();
+        let ganancia_db = if recorte == actual.recorte && efectos == actual.efectos {
             actual.ganancia_normalizacion_db
         } else {
-            ganancia_de(&leer_sonido(&self.ruta(id), recorte)?).map_err(|e| e.to_string())?
+            ganancia_de(&leer_sonido(&self.ruta(id), recorte, efectos)?).map_err(|e| e.to_string())?
         };
         self.cambiar(|d| {
             let categoria = c.categoria.filter(|c| d.categorias.iter().any(|x| x.id == *c));
@@ -438,6 +520,7 @@ impl Biblioteca {
             s.emoji = emoji_valido(c.emoji);
             s.favorito = c.favorito;
             s.recorte = recorte;
+            s.efectos = efectos;
             s.ganancia_normalizacion_db = ganancia_db;
             Ok(())
         })
@@ -455,6 +538,7 @@ impl Biblioteca {
             d.sonidos.retain(|s| s.id != id);
             Ok(())
         })?;
+        self.usos_sin_guardar |= self.usos.remove(&id).is_some();
         let original = self.ruta(id);
         let legible = original.with_file_name(format!("{limpio} ({id}).wav"));
         Ok(fs::rename(&original, &legible).is_ok().then_some(legible))
@@ -506,10 +590,16 @@ pub fn recorte_valido(r: Option<Recorte>, duracion_ms: u32) -> Option<Recorte> {
     (desde > 0 || hasta < duracion_ms).then_some((desde, hasta))
 }
 
-/// Lo que se oye: el trozo elegido, con los bordes suavizados para que el corte no haga clic.
-pub fn leer_sonido(ruta: &Path, recorte: Option<Recorte>) -> Res<Vec<i16>> {
-    let mut muestras = leer_wav(ruta)?;
-    let Some((desde, hasta)) = recorte else { return Ok(muestras) };
+/// Lo que se oye: el trozo elegido, con sus efectos.
+// shortcut: se calculan cada vez que se carga; 5 minutos de audio tardan unos 2 s. Guardarlos ya
+// hechos si alguien usa efectos en audios largos.
+pub fn leer_sonido(ruta: &Path, recorte: Option<Recorte>, efectos: Efectos) -> Res<Vec<i16>> {
+    efectos.aplicar(recortar(leer_wav(ruta)?, recorte))
+}
+
+/// Suaviza los bordes para que el corte no haga clic.
+fn recortar(mut muestras: Vec<i16>, recorte: Option<Recorte>) -> Vec<i16> {
+    let Some((desde, hasta)) = recorte else { return muestras };
     let en = |ms: u32| ((ms as usize * HZ / 1_000) * 2).min(muestras.len());
     let (desde, hasta) = (en(desde), en(hasta));
     muestras.truncate(hasta);
@@ -522,7 +612,7 @@ pub fn leer_sonido(ruta: &Path, recorte: Option<Recorte>) -> Res<Vec<i16>> {
             muestras[m] = (f32::from(muestras[m]) * g) as i16;
         }
     }
-    Ok(muestras)
+    muestras
 }
 
 /// El pico de cada columna, de 0 a 255; el más alto del sonido llena el alto.
@@ -652,7 +742,7 @@ mod pruebas {
         };
         let s = editar(&mut b, "[500,750]");
         assert_eq!((s.recorte, s.suena_ms(), s.duracion_ms), (Some((500, 750)), 250, 1_000));
-        let trozo = leer_sonido(&b.ruta(id), s.recorte).unwrap();
+        let trozo = leer_sonido(&b.ruta(id), s.recorte, s.efectos).unwrap();
         assert_eq!(trozo.len(), HZ / 2);
         assert_eq!((trozo[0], trozo[trozo.len() - 1], trozo[HZ / 4].abs()), (0, 0, 9_000));
 
@@ -662,9 +752,58 @@ mod pruebas {
         assert_eq!(editar(&mut b, "[0,5000]").recorte, None);
         let s = editar(&mut b, "null");
         assert_eq!((s.suena_ms(), s.ganancia_normalizacion_db), (1_000, entero));
-        assert_eq!(leer_sonido(&b.ruta(id), None).unwrap().len(), HZ * 2);
+        assert_eq!(leer_sonido(&b.ruta(id), None, s.efectos).unwrap().len(), HZ * 2);
         // Más corto que el mínimo: no hay nada que recortar.
         assert_eq!(recorte_valido(Some((10, 20)), 50), None);
+    }
+
+    #[test]
+    fn los_efectos_se_guardan_y_cambian_lo_que_dura() {
+        let c = Carpeta::new();
+        let mut b = c.abrir();
+        let muestras: Vec<i16> = (0..HZ * 2).map(|i| if i / 2 % 48 < 24 { 9_000 } else { -9_000 }).collect();
+        let nuevo = Preparado { nombre: "Uno".into(), ganancia_db: ganancia_de(&muestras).unwrap(), muestras };
+        let id = b.agregar(nuevo, None).unwrap();
+        for (pedido, dura) in [
+            (r#"{"tono":99,"velocidad":9}"#, 500),
+            (r#"{"velocidad":0.5,"saturar":true}"#, 2_000),
+            (r#"{"tono":-5,"eco":true}"#, 2_250),
+            ("{}", 1_000),
+        ] {
+            let cambios = format!(
+                r#"{{"nombre":"Uno","color":"hielo","categoria":null,"volumen_db":0,"normalizar":true,
+                "al_repetir":"detener","atajo":null,"emoji":null,"efectos":{pedido}}}"#
+            );
+            b.editar(id, serde_json::from_str(&cambios).unwrap()).unwrap();
+            let s = c.abrir().sonido(id).unwrap().clone();
+            assert!((-12..=12).contains(&s.efectos.tono));
+            let suena = leer_sonido(&b.ruta(id), s.recorte, s.efectos).unwrap();
+            assert_eq!(s.suena_ms(), dura, "{pedido}");
+            assert!((suena.len() as i64 / 96 - i64::from(dura)).abs() < 40, "{pedido}: {}", suena.len() / 96);
+            // El volumen parejo se mide con el efecto puesto.
+            assert_eq!(s.ganancia_normalizacion_db, ganancia_de(&suena).unwrap());
+        }
+    }
+
+    #[test]
+    fn los_usos_sobreviven_y_no_tocan_la_biblioteca() {
+        let c = Carpeta::new();
+        let mut b = c.abrir();
+        let [uno, dos] = ["Uno", "Dos"].map(|n| b.agregar(audio(n), None).unwrap());
+        let antes = fs::read(c.archivo("biblioteca.json")).unwrap();
+        for id in [uno, dos, uno] {
+            b.contar_uso(id);
+        }
+        b.guardar_usos();
+        assert_eq!(fs::read(c.archivo("biblioteca.json")).unwrap(), antes);
+        let mut b = c.abrir();
+        assert_eq!((b.usos(uno), b.usos(dos)), (2, 1));
+        b.quitar(uno).unwrap();
+        b.guardar_usos();
+        assert_eq!(c.abrir().usos(uno), 0);
+        fs::write(c.archivo("usos.json"), "roto").unwrap();
+        let b = c.abrir();
+        assert!(b.aviso.is_none() && b.usos(dos) == 0);
     }
 
     #[test]
@@ -675,7 +814,7 @@ mod pruebas {
         b.agregar(audio("Uno"), None).unwrap();
         let ruta = c.archivo("biblioteca.json");
         let mut v: serde_json::Value = serde_json::from_slice(&fs::read(&ruta).unwrap()).unwrap();
-        for campo in ["atajo", "emoji", "favorito", "discord", "recorte"] {
+        for campo in ["atajo", "emoji", "favorito", "discord", "recorte", "efectos"] {
             v["sonidos"][0].as_object_mut().unwrap().remove(campo).unwrap();
         }
         v["categorias"][0].as_object_mut().unwrap().remove("icono").unwrap();

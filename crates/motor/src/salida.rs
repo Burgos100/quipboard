@@ -1,5 +1,6 @@
 //! A dónde van los sonidos: a tus auriculares y a los demás.
 
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 
@@ -27,6 +28,8 @@ pub trait SalidaAOtros: Send {
     fn estado(&self) -> EstadoSalida;
     /// `None` usa el micrófono predeterminado de Windows.
     fn elegir_microfono(&mut self, id: Option<String>);
+    /// Quitar el ruido de fondo de la voz.
+    fn limpiar_voz(&self, activo: bool);
     /// Pico de la voz desde la última consulta, de 0 a 1.
     fn nivel_microfono(&self) -> f32;
 }
@@ -139,6 +142,7 @@ pub struct SalidaCable {
     mic: Arc<Flujo>,
     cable: Arc<Flujo>,
     salud: Arc<Salud>,
+    limpiar: Arc<AtomicBool>,
     hilos: Hilos,
 }
 
@@ -150,6 +154,7 @@ impl SalidaCable {
             mic: Flujo::new(),
             cable: Flujo::new(),
             salud: Arc::default(),
+            limpiar: Arc::default(),
             hilos: Hilos::default(),
         }
     }
@@ -170,7 +175,7 @@ impl SalidaCable {
 
 impl SalidaAOtros for SalidaCable {
     fn abrir(&mut self, sonidos: Mezclador) -> Res<()> {
-        let (mut entrada, mut voz) = microfono(self.salud.clone())?;
+        let (mut entrada, mut voz) = microfono(self.salud.clone(), self.limpiar.clone())?;
         let mic = self.mic.clone();
         let h = hilo("microfono", move || {
             mic.supervisar(
@@ -190,6 +195,10 @@ impl SalidaAOtros for SalidaCable {
             (self.cable.clone(), Box::new(cable)),
         ])?);
         Ok(())
+    }
+
+    fn limpiar_voz(&self, activo: bool) {
+        self.limpiar.store(activo, Relaxed);
     }
 
     fn nivel_microfono(&self) -> f32 {
@@ -244,6 +253,8 @@ impl SalidaAOtros for SalidaPrueba {
     }
 
     fn elegir_microfono(&mut self, _: Option<String>) {}
+
+    fn limpiar_voz(&self, _: bool) {}
 
     fn nivel_microfono(&self) -> f32 {
         0.0

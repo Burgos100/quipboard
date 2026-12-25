@@ -40,10 +40,12 @@ static ASIGNADOR: Contador = Contador;
 #[test]
 fn el_camino_de_audio_no_toca_la_memoria() {
     let (mut mando, mut voces) = mezclador();
-    let (mut entrada, mut voz) = microfono(Arc::new(Salud::default())).unwrap();
+    let (mut entrada, mut voz) = microfono(Arc::new(Salud::default()), Arc::new(true.into())).unwrap();
     let mut limitador = Limitador::default();
     let mut bloque = [0.0; BLOQUE * 2];
     let paquete = [0.3; 960];
+    // El filtro de ruido prepara sus tablas con el primer trozo de voz.
+    entrada.escribir(&paquete);
 
     for vuelta in 0..4 * HZ / BLOQUE {
         // Sonidos cuya última copia queda en el mezclador: liberarlos allí sería el fallo.

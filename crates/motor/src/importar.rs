@@ -157,7 +157,7 @@ fn decodificar_opus(formato: &mut dyn FormatReader, id: u32, sobra: usize) -> Re
     Ok(estereo)
 }
 
-fn remuestrear(estereo: Vec<f32>, hz: usize) -> Res<Vec<f32>> {
+pub(crate) fn remuestrear(estereo: Vec<f32>, hz: usize) -> Res<Vec<f32>> {
     if hz == HZ {
         return Ok(estereo);
     }

@@ -15,8 +15,12 @@ Botonera de sonidos para Windows 11. El nombre junta *quip* (ocurrencia) y *clip
 - Empareja el volumen de todos los sonidos y evita los picos que revientan oídos.
 - Atajos de teclado globales, uno por sonido, que eliges tú. Avisa si otro programa ya usa esa combinación.
 - Recorta un sonido viendo su onda. El original se conserva entero, así que siempre puedes deshacerlo.
+- Efectos por sonido: tono, velocidad, eco y saturado. Tampoco tocan el original.
+- Más usados: tus ocho sonidos más tocados, siempre a mano. La cuenta no sale de tu PC.
+- Mando desde el celular: escanea un código y toca tus sonidos desde el teléfono, por tu wifi. Viene apagado.
 - Rueda de sonidos: mantén una tecla, mueve el ratón hacia uno de tus ocho primeros favoritos y suelta. Se activa en Ajustes.
 - Guarda como botón los últimos 10 segundos de lo que sonó en el PC. Viene apagado, vive en memoria y nada llega al disco hasta que lo pides.
+- Quita el ruido de fondo de tu micrófono sin tocar los sonidos. Viene apagado.
 - Medidor de tu micrófono.
 - Favoritos, categorías, buscador, emojis y ocho colores.
 - Nueve temas: Grafito, Medianoche, Cyberpunk, Neón, Atardecer, Terminal, Consola portátil, Noventas y Cómic.
@@ -47,7 +51,15 @@ Para probarla sin instalar: `npm run tauri dev`.
 
 Si un juego corre como administrador, la rueda solo funciona abriendo también Quipboard como administrador; así, eso sí, no podrás soltar archivos en la ventana. En pantalla completa exclusiva puede no verse: usa «ventana sin bordes».
 
-Si tus amigos no oyen los sonidos o los oyen mal, apaga en los ajustes de voz de Discord la supresión de ruido, la cancelación de eco y el control automático de ganancia: están hechos para voces. Sin ellos también se oirá más el ruido de tu pieza.
+Si tus amigos no oyen un sonido, o se corta a la mitad, lo está borrando el filtro de Discord: quita todo lo que no parece una voz. En sus ajustes de voz elige el perfil de entrada **Estudio** o, si no aparece, apaga la supresión de ruido, la cancelación de eco, la ganancia automática y la sensibilidad automática. Para que no se oiga el ruido de tu pieza, activa en Quipboard **Quitar el ruido de mi micrófono**: limpia tu voz antes de sumar los sonidos.
+
+## El celular de mando
+
+1. En Quipboard, pulsa **Celular** y **Encender**. Si Windows pregunta por el firewall, permítelo en redes privadas.
+2. Escanea el código con la cámara del celular, conectado al mismo wifi que el PC.
+3. Guarda la página en la pantalla de inicio para la próxima vez.
+
+Si no carga, revisa en Windows que tu red de casa esté como «Red privada». Quien tenga el código puede tocar tus sonidos, y los pedidos viajan sin cifrar por tu red: no lo uses en un wifi público. **Apagar** desvincula todos los celulares.
 
 ## Importar de Discord
 

@@ -14,7 +14,7 @@ const usados = new Set(meta.resolve.nodes.map((n) => n.id));
 const partes = meta.packages
   .filter((p) => p.source && usados.has(p.id))
   .map((p) => ({ nombre: `${p.name} ${p.version}`, licencia: p.license, web: p.repository, carpeta: dirname(p.manifest_path) }));
-for (const n of ["svelte", "@tauri-apps/api", "@tauri-apps/plugin-dialog", "@fontsource/barlow", "@fontsource/barlow-condensed", "@fontsource/jersey-10"]) {
+for (const n of ["svelte", "@tauri-apps/api", "@tauri-apps/plugin-dialog", "@fontsource/barlow", "@fontsource/barlow-condensed", "@fontsource/jersey-10", "uqr"]) {
   const p = JSON.parse(readFileSync(`node_modules/${n}/package.json`, "utf8"));
   partes.push({ nombre: `${n} ${p.version}`, licencia: p.license, web: p.repository?.url, carpeta: `node_modules/${n}` });
 }

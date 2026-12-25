@@ -5,6 +5,7 @@
 <script lang="ts">
   import { invoke } from "@tauri-apps/api/core";
   import { tick, untrack } from "svelte";
+  import LimpiarVoz from "./LimpiarVoz.svelte";
   import Medidor from "./Medidor.svelte";
   import Selector from "./Selector.svelte";
   import type { Ajustes } from "./tipos";
@@ -173,14 +174,16 @@
       <ul>
         <li>En los ajustes de voz de Discord, elige «CABLE Output» como dispositivo de entrada.</li>
         <li>
-          Ahí mismo, apaga la supresión de ruido, la cancelación de eco y el control automático de
-          ganancia: están hechos para voces y estropean los sonidos.
+          Ahí mismo, elige el perfil de entrada «Estudio». Si no aparece, apaga la supresión de ruido, la
+          cancelación de eco, la ganancia automática y la sensibilidad automática: borran todo lo que no
+          parece una voz.
         </li>
         <li>
           En un juego, elígelo en sus ajustes de voz. Si no deja, ponlo como micrófono predeterminado de
           Windows, pero antes elige el tuyo por su nombre en el paso 2.
         </li>
       </ul>
+      <LimpiarVoz {ajustes} {alFallar} />
       <p>
         <strong>Deja Quipboard abierto mientras uses CABLE Output:</strong> tu voz pasa por aquí. Para dejar
         de usarlo, vuelve a elegir tu micrófono de siempre.

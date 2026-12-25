@@ -1,6 +1,7 @@
 <script lang="ts">
   import { invoke } from "@tauri-apps/api/core";
   import Atajo from "./Atajo.svelte";
+  import LimpiarVoz from "./LimpiarVoz.svelte";
   import Medidor from "./Medidor.svelte";
   import Selector from "./Selector.svelte";
   import { ESTADOS, type Ajustes, type Estado } from "./tipos";
@@ -55,6 +56,7 @@
     <h2 id="titulo-ajustes">Ajustes</h2>
     <p role="status"><strong>{ESTADOS[estado].titulo}.</strong> {ESTADOS[estado].ayuda}</p>
     <Selector tipo="microfono" {ajustes} {alFallar}><Medidor {nivel} /></Selector>
+    <LimpiarVoz {ajustes} {alFallar} />
     <Selector tipo="auriculares" {ajustes} {alFallar} />
     <div class="par">
       <Atajo etiqueta="Atajo para cortar todo" clave="cortar" atajo={ajustes.atajo_cortar}

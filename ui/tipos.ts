@@ -15,6 +15,18 @@ export type Color = keyof typeof COLORES;
 export type Repetir = "reiniciar" | "superponer" | "detener";
 export type Estado = "en_vivo" | "sin_cable" | "sin_microfono" | "sin_auriculares" | "error";
 
+export interface Efectos {
+  /** En semitonos. */
+  tono: number;
+  velocidad: number;
+  eco: boolean;
+  saturar: boolean;
+}
+
+export const SIN_EFECTOS: Efectos = { tono: 0, velocidad: 1, eco: false, saturar: false };
+
+export const conEfectos = (e: Efectos) => e.tono !== 0 || e.velocidad !== 1 || e.eco || e.saturar;
+
 export interface Sonido {
   id: string;
   nombre: string;
@@ -32,7 +44,10 @@ export interface Sonido {
   discord: string | null;
   /** Desde y hasta dónde suena, en milisegundos. */
   recorte: [number, number] | null;
+  efectos: Efectos;
   perdido: boolean;
+  /** Cuántas veces ha sonado. */
+  usos: number;
 }
 
 export interface Categoria {
@@ -46,10 +61,14 @@ export interface Ajustes {
   volumen_demas: number;
   microfono: string | null;
   auriculares: string | null;
+  /** Quipboard quita el ruido de fondo de la voz. */
+  limpiar_voz: boolean;
   captura: boolean;
   atajo_cortar: string | null;
   atajo_guardar: string | null;
   atajo_rueda: string | null;
+  /** Clave de los celulares vinculados. Sin ella, el mando está apagado. */
+  celular: string | null;
   /** Paso pendiente de la guía. */
   guia: number;
 }
@@ -63,7 +82,11 @@ export interface Vista {
   ocupados: string[];
 }
 
-export const suenaMs = (s: Sonido) => (s.recorte ? s.recorte[1] - s.recorte[0] : s.duracion_ms);
+/** Como COLA_ECO_MS en crates/motor/src/efectos.rs. */
+const COLA_ECO = 1250;
+
+export const suenaMs = (s: Sonido) =>
+  (s.recorte ? s.recorte[1] - s.recorte[0] : s.duracion_ms) / s.efectos.velocidad + (s.efectos.eco ? COLA_ECO : 0);
 
 export const segundos = (ms: number) =>
   `${(ms / 1000).toLocaleString("es", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} s`;

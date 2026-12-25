@@ -1,7 +1,7 @@
 <script lang="ts">
   import { invoke } from "@tauri-apps/api/core";
   import { onDestroy, untrack } from "svelte";
-  import { segundos, type Sonido } from "./tipos";
+  import { SIN_EFECTOS, segundos, type Sonido } from "./tipos";
 
   interface Props {
     sonido: Sonido;
@@ -50,7 +50,7 @@
     const [a, b] = [desde, hasta];
     const mio = ++ultimo;
     try {
-      await invoke("oir_recorte", { id: sonido.id, recorte: [a, b] });
+      await invoke("oir_cambio", { id: sonido.id, recorte: [a, b], efectos: SIN_EFECTOS });
       if (mio !== ultimo) return;
       turno = mio;
       reloj = setTimeout(() => (turno = 0), b - a);

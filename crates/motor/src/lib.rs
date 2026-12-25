@@ -4,6 +4,7 @@
 
 pub mod captura;
 pub mod dispositivos;
+pub mod efectos;
 mod flujo;
 pub mod importar;
 pub mod limitador;
@@ -119,6 +120,10 @@ impl Motor {
 
     pub fn elegir_microfono(&mut self, id: Option<String>) {
         self.otros.elegir_microfono(id);
+    }
+
+    pub fn limpiar_voz(&self, activo: bool) {
+        self.otros.limpiar_voz(activo);
     }
 
     pub fn elegir_auriculares(&mut self, id: Option<String>) {

@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod biblioteca;
+mod celular;
 mod rueda;
 
 use std::collections::HashMap;
@@ -9,9 +10,10 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use biblioteca::{
-    Ajustes, Atajo, Biblioteca, Cambios, Categoria, DeDiscord, Preparado, Recorte, Repetir, Res, Sonido, decodificar, leer_sonido,
+    Ajustes, Atajo, Biblioteca, Cambios, Categoria, DeDiscord, Efectos, Preparado, Recorte, Repetir, Res, Sonido, decodificar, leer_sonido,
     onda, preparar, recorte_valido,
 };
+use celular::{Pedido, Respuesta, Servidor};
 use motor::captura::Captura;
 use motor::importar::{db_a_lineal, ganancia_de};
 use motor::mezclador::Sonido as Audio;
@@ -52,6 +54,7 @@ struct Quipboard {
     pulsadas: Mutex<HashMap<u32, Instant>>,
     /// Lo grabado en la prueba de la guía, para poder escucharlo.
     grabacion: Mutex<Option<Arc<Audio>>>,
+    servidor: Mutex<Option<Servidor>>,
 }
 
 /// Opción de la bandeja que solo se puede usar con la captura activa.
@@ -69,6 +72,7 @@ struct SonidoVista {
     #[serde(flatten)]
     sonido: Sonido,
     perdido: bool,
+    usos: u32,
 }
 
 #[derive(Serialize)]
@@ -117,7 +121,7 @@ struct Agregado {
 }
 
 fn sonido_vista(b: &Biblioteca, s: &Sonido) -> SonidoVista {
-    SonidoVista { sonido: s.clone(), perdido: !b.ruta(s.id).exists() }
+    SonidoVista { sonido: s.clone(), perdido: !b.ruta(s.id).exists(), usos: b.usos(s.id) }
 }
 
 fn ver_sonido(app: &Quipboard, id: Uuid) -> Res<SonidoVista> {
@@ -182,10 +186,11 @@ fn nivel_microfono(app: State<Quipboard>) -> f32 {
 
 #[tauri::command(async)]
 fn sonar(ventana: AppHandle, id: Uuid) -> Res<()> {
-    reproducir(&ventana, id)
+    reproducir(&ventana, id).map(drop)
 }
 
-fn reproducir(ventana: &AppHandle, id: Uuid) -> Res<()> {
+/// Devuelve cuánto durará, o cero si se detuvo.
+fn reproducir(ventana: &AppHandle, id: Uuid) -> Res<u32> {
     let app = ventana.state::<Quipboard>();
     let (audio, datos) = audio_de(&app, id)?;
     let repetir = match datos.al_repetir {
@@ -193,11 +198,16 @@ fn reproducir(ventana: &AppHandle, id: Uuid) -> Res<()> {
         Repetir::Superponer => AlRepetir::Superponer,
         Repetir::Detener => AlRepetir::Detener,
     };
-    let mut motor = tomar(&app.motor);
-    motor.sonar(&audio, repetir);
-    let ms = if motor.progreso(id.as_u128()).is_some() { datos.suena_ms() } else { 0 };
+    let ms = {
+        let mut motor = tomar(&app.motor);
+        motor.sonar(&audio, repetir);
+        if motor.progreso(id.as_u128()).is_some() { datos.suena_ms() } else { 0 }
+    };
+    if ms > 0 {
+        tomar(&app.biblioteca).contar_uso(id);
+    }
     let _ = ventana.emit("suena", Suena { id, ms });
-    Ok(())
+    Ok(ms)
 }
 
 /// La caché se toma antes que los datos: si alguien edita el sonido a mitad de la lectura, lo quita
@@ -242,7 +252,7 @@ fn cargar(cache: &mut Vec<Arc<Audio>>, s: &Sonido, ruta: &Path) -> Res<Arc<Audio
     let normalizacion = if s.normalizar { s.ganancia_normalizacion_db } else { 0.0 };
     let audio = Arc::new(Audio {
         id: s.id.as_u128(),
-        muestras: leer_sonido(ruta, s.recorte)?,
+        muestras: leer_sonido(ruta, s.recorte, s.efectos)?,
         ganancia: db_a_lineal(normalizacion + s.volumen_db),
     });
     cache.push(audio.clone());
@@ -273,14 +283,14 @@ fn onda_de(app: State<Quipboard>, id: Uuid, columnas: usize) -> Res<Vec<u8>> {
     onda(&ruta, columnas.clamp(1, 2_000))
 }
 
-/// Un recorte que todavía no se guarda, tal como quedaría.
+/// Un recorte o unos efectos que todavía no se guardan, tal como quedarían.
 #[tauri::command(async)]
-fn oir_recorte(app: State<Quipboard>, id: Uuid, recorte: Recorte) -> Res<()> {
+fn oir_cambio(app: State<Quipboard>, id: Uuid, recorte: Option<Recorte>, efectos: Efectos) -> Res<()> {
     let (s, ruta) = {
         let b = tomar(&app.biblioteca);
         (b.sonido(id)?.clone(), b.ruta(id))
     };
-    let muestras = leer_sonido(&ruta, recorte_valido(Some(recorte), s.duracion_ms))?;
+    let muestras = leer_sonido(&ruta, recorte_valido(recorte, s.duracion_ms), efectos.valido())?;
     let pareja = if s.normalizar { ganancia_de(&muestras).map_err(|e| e.to_string())? } else { 0.0 };
     oir(&app, muestras, db_a_lineal(pareja + s.volumen_db));
     Ok(())
@@ -450,6 +460,18 @@ fn elegir_dispositivos(
     r
 }
 
+#[tauri::command(async)]
+fn limpiar_voz(ventana: AppHandle, app: State<Quipboard>, activo: bool) -> Res<()> {
+    let r = {
+        let mut b = tomar(&app.biblioteca);
+        tomar(&app.motor).limpiar_voz(activo);
+        b.ajustes.limpiar_voz = activo;
+        b.guardar_ajustes()
+    };
+    avisar_cambio(&ventana);
+    r
+}
+
 /// El usuario ya leyó que la app sigue abierta en la bandeja.
 #[tauri::command(async)]
 fn ocultar(ventana: tauri::WebviewWindow, app: State<Quipboard>) -> Res<()> {
@@ -555,7 +577,7 @@ fn al_pulsar(app: &AppHandle, tecla: Shortcut) {
         }
         "guardar" => guardar_lo_ultimo(app),
         "rueda" => usar_rueda(app, tecla.id()),
-        id => id.parse().map_err(|_| String::new()).and_then(|id| reproducir(app, id)),
+        id => id.parse().map_err(|_| String::new()).and_then(|id| reproducir(app, id)).map(drop),
     };
     if let Err(e) = r {
         let _ = app.emit("aviso", e);
@@ -566,7 +588,7 @@ fn usar_rueda(app: &AppHandle, tecla: u32) -> Res<()> {
     let q = app.state::<Quipboard>();
     let huecos = rueda::huecos(&tomar(&q.biblioteca));
     let elegido = rueda::elegir(app, || tomar(&q.pulsadas).contains_key(&tecla))?;
-    elegido.and_then(|i| huecos.get(i)).map_or(Ok(()), |h| reproducir(app, h.id))
+    elegido.and_then(|i| huecos.get(i)).map_or(Ok(()), |h| reproducir(app, h.id).map(drop))
 }
 
 #[tauri::command(async)]
@@ -627,6 +649,89 @@ fn guardar_lo_ultimo(app: &AppHandle) -> Res<()> {
     let _ = audio_de(&q, id);
     let _ = app.emit("guardado", ver_sonido(&q, id)?);
     Ok(())
+}
+
+// ---------- Mando desde el celular ----------
+
+#[derive(Serialize)]
+struct ParaCelular {
+    sonidos: Vec<SonidoVista>,
+    categorias: Vec<Categoria>,
+}
+
+/// La página es pública y no dice nada del usuario; todo lo demás pide la clave.
+fn atender(app: &AppHandle, p: &Pedido) -> Respuesta {
+    let q = app.state::<Quipboard>();
+    let archivo = match p.ruta.as_str() {
+        "/" => Some("celular.html"),
+        r if r.starts_with("/assets/") => Some(r),
+        _ => None,
+    };
+    if let ("GET", Some(archivo)) = (p.metodo.as_str(), archivo) {
+        return match app.asset_resolver().get(archivo.into()) {
+            Some(a) => Respuesta { codigo: 200, tipo: a.mime_type, cuerpo: a.bytes },
+            None => Respuesta::texto(404, "No existe."),
+        };
+    }
+    if p.clave.is_none() || p.clave != tomar(&q.biblioteca).ajustes.celular {
+        return Respuesta::texto(401, "Este celular no está vinculado.");
+    }
+    match (p.metodo.as_str(), p.ruta.as_str()) {
+        ("GET", "/api/sonidos") => {
+            let Vista { sonidos, categorias, .. } = vista(&tomar(&q.biblioteca), vec![]);
+            match serde_json::to_vec(&ParaCelular { sonidos, categorias }) {
+                Ok(cuerpo) => Respuesta { codigo: 200, tipo: "application/json".into(), cuerpo },
+                Err(e) => Respuesta::texto(500, e.to_string()),
+            }
+        }
+        ("POST", "/api/cortar") => {
+            cortar(app);
+            Respuesta::texto(200, "")
+        }
+        ("POST", ruta) => match ruta.strip_prefix("/api/sonar/").and_then(|id| id.parse().ok()) {
+            Some(id) => match reproducir(app, id) {
+                Ok(ms) => Respuesta::texto(200, ms.to_string()),
+                Err(e) => Respuesta::texto(409, e),
+            },
+            None => Respuesta::texto(404, "No existe."),
+        },
+        _ => Respuesta::texto(404, "No existe."),
+    }
+}
+
+fn encender_celular(app: &AppHandle) -> Res<()> {
+    let q = app.state::<Quipboard>();
+    let mut servidor = tomar(&q.servidor);
+    if servidor.is_none() {
+        let app = app.clone();
+        let nuevo = Servidor::new(celular::PUERTO, move |p| atender(&app, p));
+        *servidor = Some(nuevo.map_err(|e| format!("No se pudo encender el mando del celular: {e}"))?);
+    }
+    Ok(())
+}
+
+/// Encenderlo crea una clave nueva y apagarlo la borra: así se desvinculan todos los celulares.
+#[tauri::command(async)]
+fn usar_celular(app: AppHandle, activo: bool) -> Res<()> {
+    let q = app.state::<Quipboard>();
+    if activo {
+        encender_celular(&app)?;
+    } else {
+        let apagado = tomar(&q.servidor).take();
+        drop(apagado);
+    }
+    let r = {
+        let mut b = tomar(&q.biblioteca);
+        b.ajustes.celular = activo.then(Uuid::new_v4);
+        b.guardar_ajustes()
+    };
+    avisar_cambio(&app);
+    r
+}
+
+#[tauri::command(async)]
+fn direccion_celular() -> Option<String> {
+    celular::direccion()
 }
 
 // ---------- Guía de primer arranque ----------
@@ -814,7 +919,10 @@ fn bandeja(app: &tauri::App) -> tauri::Result<()> {
                 let app = app.clone();
                 std::thread::spawn(move || poner_captura(&app, false));
             }
-            "salir" => app.exit(0),
+            "salir" => {
+                tomar(&app.state::<Quipboard>().biblioteca).guardar_usos();
+                app.exit(0);
+            }
             _ => {}
         })
         .on_tray_icon_event(|icono, e| {
@@ -846,6 +954,12 @@ fn vigilar_estado(app: AppHandle) {
         {
             let _ = app.emit("aviso", e);
         }
+        if tomar(&app.state::<Quipboard>().biblioteca).ajustes.celular.is_some()
+            && let Err(e) = encender_celular(&app)
+        {
+            let _ = app.emit("aviso", e);
+        }
+        let mut usos_guardados = Instant::now();
         let mut anterior = None;
         let mut visible = true;
         loop {
@@ -860,6 +974,10 @@ fn vigilar_estado(app: AppHandle) {
             if anterior.as_ref() != Some(&actual) {
                 let _ = app.emit("estado", actual.clone());
                 anterior = Some(actual);
+            }
+            if usos_guardados.elapsed() > Duration::from_secs(30) {
+                tomar(&app.state::<Quipboard>().biblioteca).guardar_usos();
+                usos_guardados = Instant::now();
             }
             std::thread::sleep(Duration::from_secs(1));
         }
@@ -901,6 +1019,7 @@ fn main() {
             )
             .map_err(|e| e.to_string())?;
             aplicar_volumenes(&motor, a);
+            motor.limpiar_voz(a.limpiar_voz);
             app.manage(Quipboard {
                 motor: Mutex::new(motor),
                 biblioteca: Mutex::new(biblioteca),
@@ -910,6 +1029,7 @@ fn main() {
                 registro: Mutex::default(),
                 pulsadas: Mutex::default(),
                 grabacion: Mutex::default(),
+                servidor: Mutex::default(),
             });
             // Se crea aquí y no en la configuración para poder pegar la lista de Discord sin otro permiso.
             tauri::WebviewWindowBuilder::from_config(app, &app.config().app.windows[0])?
@@ -937,7 +1057,7 @@ fn main() {
             sonar,
             oir_para_mi,
             onda_de,
-            oir_recorte,
+            oir_cambio,
             dejar_de_oir,
             oir_de_discord,
             agregar_de_discord,
@@ -951,12 +1071,15 @@ fn main() {
             volumenes,
             listar_dispositivos,
             elegir_dispositivos,
+            limpiar_voz,
             grabar_atajo,
             probar_atajo,
             atajos_generales,
             huecos_rueda,
             activar_captura,
             guardar_ultimo,
+            usar_celular,
+            direccion_celular,
             estado_cable,
             instalar_cable,
             buscar_version,
